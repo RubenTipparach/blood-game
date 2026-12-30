@@ -1,0 +1,68 @@
+name: Build and deploy
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BLOOD_VERSION: 0.0.28
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.blood
+          key: blood-${{ env.BLOOD_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install Blood
+        run: |
+          if [ ! -x "$HOME/.blood/bin/blood" ]; then
+            curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$BLOOD_VERSION/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
+            sh "$RUNNER_TEMP/install.sh" --version "$BLOOD_VERSION"
+          fi
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Install wasm-ld
+        run: command -v wasm-ld || { sudo apt-get update && sudo apt-get install -y lld; }
+
+      - name: Check and lint
+        run: blood check && blood lint
+
+      - name: Test
+        run: blood test --release
+
+      - name: Build
+        run: scripts/build.sh
+
+      - name: Finish every room in the built module
+        run: node scripts/check-site.mjs
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    # Pages takes deployments from the default branch only.
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

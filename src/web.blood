@@ -1,0 +1,40 @@
+/// The WebAssembly surface. The page owns the `State` memory, so copying it is a save.
+namespace web
+
+@export("game_enter")
+pub fn game_enter(mut s: sim.State, room: u32) { s = sim.enter(room % levels.COUNT.to_u32()) }
+
+@export("game_step")
+pub fn game_step(mut s: sim.State, keys: u32) { sim.step(mut s, keys) }
+
+@export("game_rooms")
+pub fn game_rooms() -> u32 { levels.COUNT.to_u32() }
+
+@export("game_cell")
+pub fn game_cell(room: u32, x: i32, y: i32) -> u32 {
+    levels.cell(room % levels.COUNT.to_u32(), x, y).to_u32()
+}
+
+/// Copy a room's text (0 name, 1 hint, 2 log) into `out`; returns its length in bytes.
+@export("game_text")
+pub fn game_text(room: u32, which: u32, mut out: [u8]) -> u32 {
+    let r = room.to_u64() % levels.COUNT
+    let s: view str = match which {
+        0 => levels.ROOMS[r].name,
+        1 => levels.ROOMS[r].hint,
+        _ => levels.ROOMS[r].log,
+    }
+    let n = std.num.min(s.len(), out.len())
+    for i in 0..n { out[i] = s.byte(i) }
+    n.to_u32()
+}
+
+/// Names every export, so the linker keeps them.
+@export("game_root")
+pub fn root(_flag: u32) -> u32 {
+    let s = sim.blank()
+    game_enter(mut s, 0)
+    game_step(mut s, 0)
+    let none: [u8; 1] = [0]
+    game_rooms() + game_cell(0, 0, 0) + game_text(0, 0, mut none)
+}

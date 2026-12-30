@@ -1,0 +1,105 @@
+:root {
+  --ground: #070b0d;
+  --ink: #b9c7c4;
+  --quiet: #71858a;
+  --accent: #dca548;
+  --line: #24343a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--ground);
+  color: var(--ink);
+  font: 17px/1.5 "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#stage {
+  --w: min(100vw - 24px, (100dvh - 150px) * 480 / 272);
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background-color .5s;
+}
+#stage[data-world="rite"] {
+  --ink: #dccfae; --quiet: #a07c6a; --accent: #ffbe5c; --line: #4a1a1b;
+  background: #100405;
+}
+#hud, #words { width: var(--w); }
+#hud { display: flex; align-items: center; gap: 16px; min-height: 32px; }
+#room { margin-right: auto; }
+#wicks { display: flex; gap: 6px; }
+#wicks i { width: 6px; height: 16px; background: var(--quiet); border-radius: 1px; position: relative; }
+#wicks i.lit { background: var(--ink); }
+#wicks i.lit::before {
+  content: ""; position: absolute; left: 0; top: -7px; width: 6px; height: 8px;
+  background: var(--accent); border-radius: 50% 50% 45% 45% / 80% 80% 30% 30%;
+}
+#screen { position: relative; width: var(--w); aspect-ratio: 480 / 272; container-type: inline-size; }
+canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+#words { height: 86px; font-size: 16px; line-height: 1.4; }
+#words p { margin: 0 0 4px; text-wrap: pretty; }
+#log { color: var(--quiet); font-style: italic; }
+#notice {
+  position: absolute; inset: auto 0 6% 0; margin: 0; text-align: center; pointer-events: none;
+  color: #f2e6c8; text-shadow: 0 1px 4px #000, 0 0 12px #000;
+}
+#menu, #ending {
+  position: absolute; inset: 0; padding: 5cqw 6cqw;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+  gap: 1.6cqw; overflow: auto;
+  background: linear-gradient(90deg, rgb(7 11 13 / .88) 35%, rgb(7 11 13 / .1));
+}
+#ending { background: rgb(12 3 4 / .9); color: #dccfae; font-size: max(17px, 2.2cqw); }
+#ending p { margin: 0; max-width: 34em; }
+h1 { margin: 0; font-size: max(40px, 9cqw); font-weight: 400; line-height: 1; letter-spacing: -.02em; color: #e9dfc4; }
+.lede { margin: 0; max-width: 30em; font-size: max(16px, 1.9cqw); }
+.keys { margin: 0; color: var(--quiet); font-size: 15px; }
+kbd { font: inherit; color: var(--ink); border: 1px solid var(--line); border-radius: 3px; padding: 0 6px; }
+button {
+  font: inherit; color: var(--ink); background: none; border: 1px solid var(--line);
+  border-radius: 3px; padding: 4px 14px; min-height: 32px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); color: #fff1cf; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .4; cursor: default; }
+#start, #again { background: var(--accent); border-color: var(--accent); color: #1a1006; padding: 8px 24px; }
+#start:hover:not(:disabled), #again:hover { background: #ffd07d; color: #1a1006; }
+#rooms { display: flex; flex-wrap: wrap; gap: 6px; }
+#rooms button { min-width: 38px; padding: 4px 8px; }
+#pad {
+  position: fixed; inset: auto 0 0 0; padding: 10px max(12px, env(safe-area-inset-left)) calc(10px + env(safe-area-inset-bottom));
+  display: flex; justify-content: space-between; pointer-events: none;
+}
+#pad div { display: flex; gap: 10px; align-items: end; }
+#pad button {
+  pointer-events: auto; min-width: 64px; height: 64px; padding: 0 10px; touch-action: none;
+  background: rgb(7 11 13 / .55); border-color: var(--quiet);
+}
+#pad button.on { background: var(--accent); color: #1a1006; }
+@media (pointer: coarse) {
+  .keys { display: none; }
+  #stage { justify-content: start; padding-top: 6px; }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  #stage { --w: min(100vw - 24px, (100dvh - 52px) * 480 / 272); }
+  #words { position: fixed; top: 44px; left: 50%; transform: translateX(-50%); height: auto; text-align: center; text-shadow: 0 0 6px #000; pointer-events: none; }
+  #log { display: none; }
+}
+@media (max-height: 560px) and (pointer: fine) {
+  #stage { --w: min(100vw - 24px, (100dvh - 90px) * 480 / 272); }
+  #log { display: none; }
+  #words { height: 28px; }
+}
+#menu > *, #ending > * { flex-shrink: 0; }
+@media (orientation: portrait) and (max-width: 640px) {
+  #menu, #ending { position: fixed; z-index: 1; gap: 16px; padding: 24px; }
+  #menu { background: rgb(7 11 13 / .82); }
+}

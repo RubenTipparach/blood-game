@@ -1,0 +1,109 @@
+/// Breadth-first search over the real simulation. It proves a room can be finished, and with one
+/// part of the puzzle taken away, looks for solutions that skip it.
+///
+///   blood run --release solve.main -- ROOM [no-shift|no-crate|no-glyph|MAX_STATES]
+namespace solve
+
+/// Each move holds one set of keys for this many steps; SHIFT is tapped on the first.
+pub const HOLD: u32 = 7
+
+const MOVES: [u32; 12] = [
+    sim.RIGHT, sim.LEFT, 0, sim.RIGHT | sim.JUMP, sim.LEFT | sim.JUMP, sim.JUMP,
+    sim.RIGHT | sim.SHIFT, sim.LEFT | sim.SHIFT, sim.SHIFT,
+    sim.RIGHT | sim.JUMP | sim.SHIFT, sim.LEFT | sim.JUMP | sim.SHIFT, sim.JUMP | sim.SHIFT,
+]
+
+@derive(Copy)
+struct Node { parent: u64, act: u8 }
+
+pub enum Verdict {
+    /// One letter per move, `a` to `l`.
+    Solved { moves: str, states: u64 }
+    /// Every reachable state was visited.
+    Impossible { states: u64 }
+    /// Stopped at the limit.
+    GaveUp { states: u64 }
+}
+
+/// Hold one move. False when the player dies.
+pub fn play(mut s: sim.State, move_index: u64) -> bool {
+    let keys = MOVES[move_index]
+    for i: u32 in 0..HOLD {
+        sim.step(mut s, if i == 0 { keys } else { keys & 7 })
+        if s.won != 0 { return true }
+    }
+    s.dead == 0
+}
+
+@overflow(wrap)
+fn mix(h: u64, v: i32) -> u64 { (h ^ (v + 100000).to_u64()) * 0x9E3779B97F4A7C15 ^ (h >> 29) }
+
+/// Nearby states count as one: positions to a few pixels, speeds to a coarse step. That makes
+/// "impossible" strong evidence rather than a proof; a solution is always exact.
+@overflow(wrap)
+fn key(s: sim.State) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    h = mix(h, s.x / 4)
+    h = mix(h, if s.grounded != 0 { s.y } else { s.y / 6 })
+    h = mix(h, s.vy / 420)
+    h = mix(h, s.world.to_i32() + s.down * 4 + (s.held & 4).to_i32() * 8)
+    h = mix(h, s.snuffed.to_i32() * 8 + s.on_glyph.to_i32() * 2 + s.grounded.to_i32())
+    for i in 0..s.crates.to_u64() {
+        h = mix(h, s.crate_x[i] / 3)
+        h = mix(h, s.crate_y[i] / 8)
+    }
+    h
+}
+
+pub fn search(start: sim.State, limit: u64, shift: bool) -> Verdict {
+    let nodes: Vec<Node> = [Node { parent: 0, act: 0 }]
+    let seen: Set<u64> = Set.new()
+    seen.insert(key(start))
+    let layer: Vec<(u64, sim.State)> = [(0, start.clone())]
+    let choices: u64 = if shift { 12 } else { 6 }
+    while layer.len() > 0 {
+        let next: Vec<(u64, sim.State)> = []
+        for (id, from) in layer {
+            for m in 0..choices {
+                let s = from.clone()
+                if !play(mut s, m) { continue }
+                if s.won != 0 {
+                    return .Solved { moves: trail(nodes, id, m), states: nodes.len() }
+                }
+                if !seen.insert(key(s)) { continue }
+                next.push((nodes.len(), s))
+                nodes.push(Node { parent: id, act: m.to_u8() })
+            }
+        }
+        if nodes.len() > limit { return .GaveUp { states: nodes.len() } }
+        layer = next
+    }
+    .Impossible { states: nodes.len() }
+}
+
+fn trail(nodes: Vec<Node>, end: u64, last: u64) -> str {
+    let acts: Vec<u8> = ['a' + last.to_u8()]
+    let id = end
+    while id != 0 {
+        acts.push('a' + nodes[id].act)
+        id = nodes[id].parent
+    }
+    acts.reverse()
+    std.text.from_utf8(acts) ?? ""
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let room = if args.len() > 0 { std.num.parse_u64(args[0]) ?? 0 } else { 0 }
+    let mode = if args.len() > 1 { args[1].clone() } else { "" }
+    let s = sim.enter(room.to_u32())
+    if mode == "no-crate" { s.crates = 0 }
+    if mode == "no-glyph" { s.glyphs = 0 }
+    let limit = std.num.parse_u64(mode) ?? 4000000
+    let line = match search(s, limit, mode != "no-shift") {
+        .Solved { moves, states } => "SOLVED states=$states moves=$moves",
+        .Impossible { states } => "IMPOSSIBLE states=$states",
+        .GaveUp { states } => "GAVE UP states=$states",
+    }
+    std.sys.Stdio.write_out("room $room $mode: $line\n")?
+}

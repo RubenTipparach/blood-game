@@ -1,0 +1,442 @@
+/// The rules of the game: one fixed 60 Hz step over a flat, integer-only state.
+///
+/// Positions are whole pixels and velocities are 1/256 px per step, so the same inputs give the
+/// same run on every machine. The solver, the tests and the browser all depend on that.
+namespace sim
+
+pub const LEFT: u32 = 1
+pub const RIGHT: u32 = 2
+pub const JUMP: u32 = 4
+pub const SHIFT: u32 = 8
+
+pub const EV_JUMP: u32 = 1
+pub const EV_LAND: u32 = 2
+pub const EV_SHIFT: u32 = 4
+pub const EV_BLOCKED: u32 = 8
+pub const EV_SNUFF: u32 = 16
+pub const EV_DOOR: u32 = 32
+pub const EV_FLIP: u32 = 64
+pub const EV_DIE: u32 = 128
+pub const EV_WIN: u32 = 256
+pub const EV_THUD: u32 = 512
+
+pub const STATION: u32 = 0
+pub const RITE: u32 = 1
+
+const CELL: i32 = 16
+const PLAYER_W: i32 = 10
+const PLAYER_H: i32 = 14
+const CRATE_W: i32 = 14
+const CRATE_H: i32 = 16
+
+const ONE: i32 = 256
+const RUN: i32 = 360
+const PUSH: i32 = 200
+const ACCEL: i32 = 60
+const GRAVITY: i32 = 52
+const FALL_MAX: i32 = 1100
+const JUMP_SPEED: i32 = 1060
+const JUMP_CUT: i32 = 420
+const COYOTE: i32 = 6
+const BUFFER: i32 = 6
+
+/// Everything that changes, and where the room's fixtures are. JavaScript reads this memory
+/// directly, so `web/js/state.js` repeats the field order.
+@repr(C)
+pub struct State {
+    pub room: u32
+    pub tick: u32
+    pub events: u32
+    pub held: u32
+    pub world: u32
+    pub down: i32
+    pub dead: u32
+    pub won: u32
+    pub x: i32
+    pub y: i32
+    pub rx: i32
+    pub ry: i32
+    pub vx: i32
+    pub vy: i32
+    pub facing: i32
+    pub grounded: u32
+    pub coyote: i32
+    pub buffer: i32
+    pub on_glyph: u32
+    pub pushing: u32
+    pub snuffed: u32
+    pub open: u32
+    pub crates: u32
+    pub candles: u32
+    pub glyphs: u32
+    pub plates: u32
+    pub doors: u32
+    pub eyes: u32
+    pub crate_x: [i32; 4]
+    pub crate_y: [i32; 4]
+    pub crate_v: [i32; 4]
+    pub crate_r: [i32; 4]
+    pub candle: [i32; 8]
+    pub glyph: [i32; 8]
+    pub plate: [i32; 8]
+    pub door: [i32; 32]
+    pub eye: [i32; 8]
+    pub eye_end: [i32; 8]
+}
+
+@derive(Copy)
+struct Area { x: i32, y: i32, w: i32, h: i32 }
+
+fn overlaps(a: Area, b: Area) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+/// Fixtures are stored as one number, `y * W + x`.
+fn at(spot: i32) -> Area {
+    Area { x: spot % levels.W * CELL, y: spot / levels.W * CELL, w: CELL, h: CELL }
+}
+
+fn channel(c: u8) -> u32 {
+    if c == 'a' || c == 'A' { 1 } else { 2 }
+}
+
+fn door_channel(s: State, spot: i32) -> u32 {
+    channel(levels.cell(s.room, spot % levels.W, spot / levels.W))
+}
+
+fn player(s: State) -> Area { Area { x: s.x, y: s.y, w: PLAYER_W, h: PLAYER_H } }
+
+fn crate(s: State, i: u64) -> Area {
+    Area { x: s.crate_x[i], y: s.crate_y[i], w: CRATE_W, h: CRATE_H }
+}
+
+/// Is this character solid in `world`? `open` is the set of open door channels.
+fn solid(c: u8, world: u32, open: u32) -> bool {
+    match c {
+        '#' | '<' | '>' => true,
+        '=' => world == STATION,
+        '%' => world == RITE,
+        'A' | 'B' => (open & channel(c)) == 0,
+        _ => false,
+    }
+}
+
+/// Does `r` touch a solid cell? Every coordinate in play is positive, so `/` rounds down.
+fn hits_wall(s: State, r: Area, world: u32) -> bool {
+    let x1 = (r.x + r.w - 1) / CELL
+    let y1 = (r.y + r.h - 1) / CELL
+    let y = r.y / CELL
+    while y <= y1 {
+        let x = r.x / CELL
+        while x <= x1 {
+            if solid(levels.cell(s.room, x, y), world, s.open) { return true }
+            x += 1
+        }
+        y += 1
+    }
+    false
+}
+
+/// The crate overlapping `r`, ignoring crate `skip`.
+fn crate_in(s: State, r: Area, skip: u64) -> Option<u64> {
+    for i in 0..s.crates.to_u64() {
+        if i != skip && overlaps(crate(s, i), r) { return .Some(i) }
+    }
+    .None
+}
+
+const NOBODY: u64 = 99
+
+fn crate_blocked(s: State, i: u64, r: Area) -> bool {
+    hits_wall(s, r, s.world) || crate_in(s, r, i).is_some() || overlaps(r, player(s))
+}
+
+/// Whole pixels to move this step; the rest stays in `rest`.
+fn whole(mut rest: i32, v: i32) -> i32 {
+    rest += v
+    let n = rest / ONE
+    rest -= n * ONE
+    n
+}
+
+fn toward(v: i32, goal: i32, by: i32) -> i32 {
+    if v < goal { std.num.min(v + by, goal) } else { std.num.max(v - by, goal) }
+}
+
+pub fn blank() -> State {
+    State {
+        room: 0, tick: 0, events: 0, held: 0, world: STATION, down: 1, dead: 0, won: 0,
+        x: 0, y: 0, rx: 0, ry: 0, vx: 0, vy: 0, facing: 1, grounded: 0, coyote: 0, buffer: 0,
+        on_glyph: 0, pushing: 0, snuffed: 0, open: 0,
+        crates: 0, candles: 0, glyphs: 0, plates: 0, doors: 0, eyes: 0,
+        crate_x: [0; 4], crate_y: [0; 4], crate_v: [0; 4], crate_r: [0; 4],
+        candle: [0; 8], glyph: [0; 8], plate: [0; 8], door: [0; 32], eye: [0; 8], eye_end: [0; 8],
+    }
+}
+
+/// The room as you first enter it.
+pub fn enter(room: u32) -> State {
+    let s = blank()
+    s.room = room
+    for spot: i32 in 0..levels.W * levels.H {
+        let r = at(spot)
+        match levels.cell(room, spot % levels.W, spot / levels.W) {
+            'P' => { s.x = r.x + 3; s.y = r.y + CELL - PLAYER_H }
+            'c' => {
+                s.crate_x[s.crates.to_u64()] = r.x + 1
+                s.crate_y[s.crates.to_u64()] = r.y
+                s.crates += 1
+            }
+            '*' => { s.candle[s.candles.to_u64()] = spot; s.candles += 1 }
+            'G' => { s.glyph[s.glyphs.to_u64()] = spot; s.glyphs += 1 }
+            'a' | 'b' => { s.plate[s.plates.to_u64()] = spot; s.plates += 1 }
+            'A' | 'B' => { s.door[s.doors.to_u64()] = spot; s.doors += 1 }
+            '<' | '>' => { s.eye[s.eyes.to_u64()] = spot; s.eyes += 1 }
+            _ => {}
+        }
+    }
+    s.grounded = 1
+    look(mut s)
+    s
+}
+
+/// Cross to the other world, unless something would end up inside a wall there.
+fn cross(mut s: State) {
+    let to = 1 - s.world
+    let blocked = hits_wall(s, player(s), to)
+    for i in 0..s.crates.to_u64() {
+        if hits_wall(s, crate(s, i), to) { blocked = true }
+    }
+    if blocked {
+        s.events |= EV_BLOCKED
+    } else {
+        s.world = to
+        s.events |= EV_SHIFT
+    }
+}
+
+fn move_x(mut s: State) {
+    let n = whole(mut s.rx, s.vx)
+    let dir: i32 = if n < 0 { -1 } else { 1 }
+    s.pushing = 0
+    while n != 0 {
+        let next = Area { x: s.x + dir, ..player(s) }
+        if hits_wall(s, next, s.world) { s.vx = 0; s.rx = 0; return }
+        if crate_in(s, next, NOBODY) is .Some(i) {
+            let old = s.x
+            let moved = Area { x: s.crate_x[i] + dir, ..crate(s, i) }
+            if s.grounded == 0 || crate_blocked(s, i, moved) { s.vx = 0; s.rx = 0; return }
+            s.crate_x[i] = moved.x
+            s.pushing = 1
+            // A second crate can still be in the way.
+            if crate_in(s, next, NOBODY).is_some() { s.crate_x[i] = moved.x - dir; s.x = old; s.vx = 0; return }
+        }
+        s.x += dir
+        n -= dir
+    }
+}
+
+fn player_blocked(s: State, r: Area) -> bool {
+    hits_wall(s, r, s.world) || crate_in(s, r, NOBODY).is_some()
+}
+
+fn move_y(mut s: State) {
+    let n = whole(mut s.ry, s.vy)
+    let dir: i32 = if n < 0 { -1 } else { 1 }
+    while n != 0 {
+        if player_blocked(s, Area { y: s.y + dir, ..player(s) }) { s.vy = 0; s.ry = 0; break }
+        s.y += dir
+        n -= dir
+    }
+    let stands = player_blocked(s, Area { y: s.y + s.down, ..player(s) }) && s.vy * s.down >= 0
+    if stands && s.grounded == 0 { s.events |= EV_LAND }
+    s.grounded = if stands { 1 } else { 0 }
+    if stands { s.coyote = COYOTE; s.vy = 0; s.ry = 0 }
+}
+
+fn move_crates(mut s: State) {
+    for i in 0..s.crates.to_u64() {
+        let v = toward(s.crate_v[i], FALL_MAX * s.down, GRAVITY)
+        let rest = s.crate_r[i]
+        let n = whole(mut rest, v)
+        let dir: i32 = if n < 0 { -1 } else { 1 }
+        while n != 0 {
+            let next = Area { y: s.crate_y[i] + dir, ..crate(s, i) }
+            if crate_blocked(s, i, next) {
+                if v * dir > 500 { s.events |= EV_THUD }
+                v = 0
+                rest = 0
+                break
+            }
+            s.crate_y[i] = next.y
+            n -= dir
+        }
+        // A crate at rest keeps no speed, so equal positions are equal states.
+        let below = Area { y: s.crate_y[i] + s.down, ..crate(s, i) }
+        if v * s.down > 0 && crate_blocked(s, i, below) { v = 0; rest = 0 }
+        s.crate_v[i] = v
+        s.crate_r[i] = rest
+    }
+}
+
+fn occupied(s: State, r: Area) -> bool {
+    overlaps(player(s), r) || crate_in(s, r, NOBODY).is_some()
+}
+
+/// A door is open while every plate on its channel is held, and never closes on a body.
+fn work_doors(mut s: State) {
+    let present: u32 = 0
+    let missing: u32 = 0
+    for i in 0..s.plates.to_u64() {
+        let c = door_channel(s, s.plate[i])
+        let r = at(s.plate[i])
+        present |= c
+        if !occupied(s, Area { x: r.x + 4, w: 8, ..r }) { missing |= c }
+    }
+    let open = present & (3 ^ missing)
+    for i in 0..s.doors.to_u64() {
+        let c = door_channel(s, s.door[i])
+        if (s.open & c) != 0 && occupied(s, at(s.door[i])) { open |= c }
+    }
+    if open != s.open { s.events |= EV_DOOR }
+    s.open = open
+}
+
+/// Trace every watcher's gaze to the first thing in the Rite that stops it.
+fn look(mut s: State) {
+    for i in 0..s.eyes.to_u64() {
+        let spot = s.eye[i]
+        let y = spot / levels.W
+        let dir: i32 = if levels.cell(s.room, spot % levels.W, y) == '>' { 1 } else { -1 }
+        let x = spot % levels.W + dir
+        while !solid(levels.cell(s.room, x, y), RITE, s.open) { x += dir }
+        let from = if dir > 0 { at(spot).x + CELL } else { at(spot).x }
+        let end = if dir > 0 { x * CELL } else { (x + 1) * CELL }
+        for k in 0..s.crates.to_u64() {
+            let c = crate(s, k)
+            let mid = y * CELL + 8
+            if c.y <= mid && mid < c.y + c.h {
+                if dir > 0 && c.x >= from { end = std.num.min(end, c.x) }
+                if dir < 0 && c.x + c.w <= from { end = std.num.max(end, c.x + c.w) }
+            }
+        }
+        s.eye_end[i] = end
+    }
+}
+
+fn seen(s: State) -> bool {
+    for i in 0..s.eyes.to_u64() {
+        let r = at(s.eye[i])
+        let from = if s.eye_end[i] > r.x { r.x + CELL } else { r.x }
+        let lo = std.num.min(from, s.eye_end[i])
+        let hi = std.num.max(from, s.eye_end[i])
+        if overlaps(player(s), Area { x: lo, y: r.y + 7, w: hi - lo, h: 2 }) { return true }
+    }
+    false
+}
+
+fn deadly(c: u8, world: u32) -> bool {
+    match c {
+        '^' => true,
+        '!' => world == STATION,
+        '~' => world == RITE,
+        _ => false,
+    }
+}
+
+fn hurt(s: State) -> bool {
+    // Hazards are a little smaller than their cell.
+    let r = Area { x: s.x + 2, y: s.y + 3, w: PLAYER_W - 4, h: PLAYER_H - 6 }
+    for corner: i32 in 0..4 {
+        let x = r.x + corner % 2 * (r.w - 1)
+        let y = r.y + corner / 2 * (r.h - 1)
+        if deadly(levels.cell(s.room, x / CELL, y / CELL), s.world) { return true }
+    }
+    s.world == RITE && seen(s)
+}
+
+fn center_in(s: State, spot: i32) -> bool {
+    (s.x + PLAYER_W / 2) / CELL == spot % levels.W && (s.y + PLAYER_H / 2) / CELL == spot / levels.W
+}
+
+fn touch_glyphs(mut s: State) {
+    let on = false
+    for i in 0..s.glyphs.to_u64() {
+        if center_in(s, s.glyph[i]) { on = true }
+    }
+    if s.world != RITE { on = false }
+    if on && s.on_glyph == 0 {
+        s.down = -s.down
+        s.grounded = 0
+        s.coyote = 0
+        s.events |= EV_FLIP
+    }
+    s.on_glyph = if on { 1 } else { 0 }
+}
+
+fn snuff(mut s: State) {
+    if s.world != RITE { return }
+    for i in 0..s.candles.to_u64() {
+        let bit: u32 = 1u32 << i.to_u32()
+        let r = at(s.candle[i])
+        // The wax only: a player passing over the flame has not reached the candle.
+        let wax = Area { x: r.x + 4, y: r.y + if s.down > 0 { 9 } else { 0 }, w: 8, h: 7 }
+        if (s.snuffed & bit) == 0 && overlaps(player(s), wax) {
+            s.snuffed |= bit
+            s.events |= EV_SNUFF
+        }
+    }
+}
+
+pub fn all_out(s: State) -> bool { s.snuffed == (1u32 << s.candles) - 1 }
+
+fn at_exit(s: State) -> bool {
+    let x = (s.x + PLAYER_W / 2) / CELL
+    let y = (s.y + PLAYER_H / 2) / CELL
+    levels.cell(s.room, x, y) == 'E'
+}
+
+/// Advance the room by 1/60 s with `keys` held down.
+pub fn step(mut s: State, keys: u32) {
+    s.events = 0
+    let pressed = keys & (s.held ^ 15)
+    s.held = keys & 15
+    if s.dead != 0 || s.won != 0 { return }
+    s.tick = s.tick.wrapping_add(1)
+
+    if (pressed & SHIFT) != 0 { cross(mut s) }
+
+    let wish: i32 = if (keys & 3) == LEFT { -1 } else if (keys & 3) == RIGHT { 1 } else { 0 }
+    if wish != 0 { s.facing = wish }
+    s.vx = toward(s.vx, wish * if s.pushing != 0 { PUSH } else { RUN }, ACCEL)
+
+    s.buffer = if (pressed & JUMP) != 0 { BUFFER } else { std.num.max(s.buffer - 1, 0) }
+    s.coyote = std.num.max(s.coyote - 1, 0)
+    if s.buffer > 0 && s.coyote > 0 {
+        s.vy = -JUMP_SPEED * s.down
+        s.ry = 0
+        s.grounded = 0
+        s.coyote = 0
+        s.buffer = 0
+        s.events |= EV_JUMP
+    } else {
+        let rise = -s.vy * s.down
+        if rise > JUMP_CUT && (keys & JUMP) == 0 { s.vy = -JUMP_CUT * s.down }
+        s.vy = toward(s.vy, FALL_MAX * s.down, GRAVITY)
+    }
+
+    move_x(mut s)
+    move_y(mut s)
+    move_crates(mut s)
+    work_doors(mut s)
+    touch_glyphs(mut s)
+    snuff(mut s)
+    look(mut s)
+    if hurt(s) {
+        s.dead = 1
+        s.events |= EV_DIE
+    } else if s.world == STATION && all_out(s) && at_exit(s) {
+        s.won = 1
+        s.events |= EV_WIN
+    }
+}

@@ -1,0 +1,8 @@
+/// EVENSONG: a two-worlds puzzle platformer. The rules are Blood; the browser only draws them.
+Package {
+    name: "evensong"
+    version: "0.1.0"
+    src: "src"
+    entry: "web.root"
+    ffi: Ffi { symbols: ["game_*"] }
+}
