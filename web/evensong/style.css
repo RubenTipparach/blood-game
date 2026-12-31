@@ -103,3 +103,5 @@ button:disabled { opacity: .4; cursor: default; }
   #menu, #ending { position: fixed; z-index: 1; gap: 16px; padding: 24px; }
   #menu { background: rgb(7 11 13 / .82); }
 }
+#home { color: var(--quiet); font-size: 16px; }
+#home:hover { color: var(--ink); }

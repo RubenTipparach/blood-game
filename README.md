@@ -1,50 +1,77 @@
-# Evensong
+# Two games in Blood
 
-A 2D puzzle platformer. Twelve people aboard Evensong Station held a ritual, and then nobody
-answered. You have the salvage rights.
+The site opens on a menu with two games. The rules of both are written in
+[Blood](https://github.com/anomalyco/blood) 0.0.28 and compiled to WebAssembly. JavaScript draws the
+picture, plays the sound and reads the input.
 
-The station exists twice: as it is now, and as it was on the night of the Rite. Walls, hazards and
-watchers differ between the two, and you can cross over at any moment. Snuff every candle in the
-Rite, then leave through the hatch in the Station. There are nine rooms.
+**Gravetide** is a turn-based campaign on a grid. The star went black, the sea gave back its dead, and
+one kingdom still keeps its lamps lit. Six missions against a cult, its drowned armies and the thing
+they worship.
 
-| Key | |
-|---|---|
-| ← → or A D | move |
-| Space, ↑ or W | jump |
-| X or E | cross between worlds |
-| hold Z | rewind, even after dying |
-| R / Esc / M | restart room / room list / mute |
+**Evensong** is a puzzle platformer. An abandoned station exists twice, as it is now and as it was on
+the night of the Rite, and you cross between them to put out eleven candles in nine rooms.
 
-Touch screens get on-screen buttons.
+## Playing Gravetide
+
+Tap or click a unit, then a blue tile to move or a red enemy to attack. The forecast shows exactly
+what an attack will do before you commit. Drag to look around; pinch or scroll to zoom. On a keyboard:
+arrows or WASD look, N next unit, E end turn, Esc back.
+
+| Unit | Strong against | Weak to |
+|---|---|---|
+| Spearman | horsemen, knights | swordsmen, archers |
+| Swordsman | spearmen | archers, horsemen, knights |
+| Archer | spearmen, swordsmen | horsemen, knights, and anyone up close |
+| Horseman, knight | everyone on foot except spearmen | spearmen |
+| Ram | buildings | everyone |
+
+The town centre trains villagers, and houses, barracks, ranges, stables and smithies attach to the
+town. A villager raises a mill on wheat, a mine on gold, or a castle anywhere away from the town.
+Farms attach to mills. The horde follows the same rules under other names.
+
+## Playing Evensong
+
+← → or A D move, Space jumps, X crosses between worlds, hold Z to rewind (even after dying), R
+restarts the room, Esc lists the rooms, M mutes. Touch screens get buttons.
 
 ## Build
 
-The rules are written in [Blood](https://github.com/anomalyco/blood) 0.0.28 and compiled to
-WebAssembly. JavaScript draws the picture, plays the sound and reads the keys. You need Clang 16+
-and `wasm-ld` (package `lld`).
+You need Clang 16+ and `wasm-ld` (package `lld`).
 
 ```sh
-blood test --release            # rules, and a recorded solution for every room
+blood test --release            # rules, recorded solutions, and missions played to the end
 scripts/build.sh                # writes dist/
-node scripts/check-site.mjs     # finishes every room in the built module
+node scripts/check-site.mjs     # finishes every room of Evensong in the built module
+node scripts/check-war.mjs      # wins every mission of Gravetide in the built module
 python3 -m http.server -d dist  # play at http://localhost:8000
 ```
 
-| File | |
+| Gravetide | |
+|---|---|
+| `src/maps.blood` | the missions, drawn in text, with a legend |
+| `src/war.blood` | movement, combat, building, income, turns |
+| `src/steward.blood` | the computer's orders |
+| `src/warweb.blood` | the functions the page calls |
+| `web/gravetide/js/` | `field.js` the battlefield (WebGL 2), `duel.js` battle scenes, `story.js` the words, `main.js` the interface |
+
+| Evensong | |
 |---|---|
 | `src/levels.blood` | the rooms, drawn in text, with a legend |
 | `src/sim.blood` | movement, crates, doors, watchers, gravity |
 | `src/solve.blood` | a solver that plays the real rules |
 | `src/web.blood` | the functions the page calls |
-| `web/` | the page |
-| `art/` | the scripts that paint `web/art/sprites.png` and its index |
+| `web/evensong/` | the page |
 
-`sim.State` is read directly from WebAssembly memory. If you change its fields, change `FIELDS` in
-`web/js/game.js` to match; `check-site.mjs` fails if they disagree.
+Both states are read directly from WebAssembly memory. If you change the fields of `war.State` or
+`sim.State`, change `FIELDS` in `web/gravetide/js/war.js` or `web/evensong/js/game.js` to match; the
+check scripts fail if they disagree.
 
-### Changing a room
+### Changing a mission or a room
 
-Edit it in `src/levels.blood`, then ask the solver (rooms count from 0):
+Edit a mission in `src/maps.blood` and run the tests: the computer plays both sides and has to win.
+`blood run --release skirmish.main` does the same on its own.
+
+Edit a room in `src/levels.blood`, then ask the solver (rooms count from 0):
 
 ```sh
 blood run --release solve.main -- 4            # find a solution
@@ -56,16 +83,18 @@ positions, so a solution is exact, while `IMPOSSIBLE` is strong evidence and not
 
 ### Changing the art
 
-Every sprite, tile and animation frame is painted by the Python scripts in `art/` (numpy and
-Pillow). The sheet is committed, so building the game does not need Python.
+Every sprite is painted by the Python scripts in `art/` (numpy, scipy and Pillow). The sheets are
+committed, so building the games does not need Python.
 
 ```sh
-python3 art/make.py                                    # repaint web/art/
-python3 art/preview.py preview.png 4 run_s eye_r       # look at named sprites, enlarged
+python3 art/make.py gravetide                               # repaint web/gravetide/art/
+python3 art/preview.py gravetide out.png 4 ysolde_idle      # look at named sprites, enlarged
 ```
 
-`actors.py` holds the salvager, the crew and the watchers, `world.py` the tiles, and `things.py`
-everything else. Names end in `_s` for the Station and `_r` for the Rite.
+Gravetide's people are paper dolls (`doll.py`, `soldiers.py`): rigid parts on bones with round joints,
+posed by turning the bones, then lit and settled onto the pixel grid. The method comes from the
+character kit in [high-frontier-fan-game](https://github.com/RubenTipparach/high-frontier-fan-game).
+`realm.py` paints land, buildings and backdrops. `actors.py`, `world.py` and `things.py` are Evensong's.
 
 ## Deploy
 

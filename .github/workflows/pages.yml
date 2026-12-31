@@ -43,8 +43,8 @@ jobs:
       - name: Build
         run: scripts/build.sh
 
-      - name: Finish every room in the built module
-        run: node scripts/check-site.mjs
+      - name: Finish both games in the built modules
+        run: node scripts/check-site.mjs && node scripts/check-war.mjs
 
       - uses: actions/upload-pages-artifact@v5
         with:

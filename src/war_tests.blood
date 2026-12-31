@@ -1,0 +1,154 @@
+namespace war.tests
+
+/// For each mission, how boldly the computer has to play our side to win it.
+const WINS: [(i32, i32); 6] = [(8, 8), (8, 14), (8, 11), (8, 17), (8, 20), (9, 16)]
+
+test "every mission can be won" {
+    for m in 0..6 {
+        let s = war.begin(m.to_i32(), 0)
+        s.leash = WINS[m].0
+        steward.play_out(mut s, 60)
+        assert (m, s.result, s.turn) == (m, war.WON, WINS[m].1)
+    }
+}
+
+test "no mission wins itself" {
+    for m in 0..maps.COUNT {
+        let s = war.begin(m, 0)
+        while s.result == war.PLAYING && s.turn < 40 {
+            if s.side == 0 || !steward.order(mut s) { war.end_turn(mut s) }
+        }
+        assert (m, s.result) != (m, war.WON)
+    }
+}
+
+test "maps are well formed" {
+    for m in 0..6 {
+        let w = maps.ALL[m].ground[0].len()
+        let commanders: u64 = 0
+        assert w <= 16
+        for y in 0..maps.H {
+            assert (m, y, maps.ALL[m].ground[y].len()) == (m, y, w)
+            assert (m, y, maps.ALL[m].pieces[y].len()) == (m, y, w)
+            for x in 0..w {
+                let g = maps.ALL[m].ground[y].byte(x)
+                let p = maps.ALL[m].pieces[y].byte(x)
+                assert ".=fh^~bwg".contains(std.text.from_utf8([g])?)
+                if p == 'y' { commanders += 1 }
+                // Nothing starts in the sea, mills stand in wheat and mines on gold.
+                if p != '.' { assert (m, x, y, war.step_cost(g, war.VILLAGER) < war.NO_WAY) == (m, x, y, true) }
+                if p == '7' || p == '&' { assert (m, x, y, g) == (m, x, y, 'w') }
+                if p == '9' || p == '(' { assert (m, x, y, g) == (m, x, y, 'g') }
+            }
+        }
+        assert commanders == 1
+    }
+}
+
+/// An empty stretch of the first map, with our spearman at (4, 11) and one enemy beside him.
+priv fn duel(ours: i32, theirs: i32) -> war.State {
+    let s = war.begin(0, 0)
+    for i in 0..war.UNITS {
+        if s.u_kind[i] != 0 && s.u_hero[i] == 0 { s.unit_at[s.u_spot[i].to_u64()] = 0; s.u_kind[i] = 0 }
+    }
+    let _ = war.muster(mut s, ours, 0, 0, 113)
+    let _ = war.muster(mut s, theirs, 1, 0, 103)
+    s
+}
+
+priv fn strike(ours: i32, theirs: i32) -> (i32, i32) {
+    let s = duel(ours, theirs)
+    let .Some(i) = war.unit_on(s, 113) else { return (0, 0) }
+    war.forecast(mut s, i, 113, 103)
+    (s.f_hit, s.f_edge)
+}
+
+test "every soldier has a natural prey" {
+    assert strike(war.SPEARMAN, war.HORSEMAN) == (13, 1)
+    assert strike(war.SPEARMAN, war.SWORDSMAN) == (4, 0)
+    assert strike(war.HORSEMAN, war.SWORDSMAN) == (11, 1)
+    assert strike(war.HORSEMAN, war.ARCHER) == (14, 1)
+    assert strike(war.HORSEMAN, war.SPEARMAN) == (4, -1)
+    assert strike(war.SWORDSMAN, war.SPEARMAN) == (12, 1)
+}
+
+test "a forecast is a promise" {
+    let s = duel(war.SPEARMAN, war.HORSEMAN)
+    let assert .Some(i) = war.unit_on(s, 113)
+    let assert .Some(j) = war.unit_on(s, 103)
+    assert war.forecast(mut s, i, 113, 103)
+    let (hit, back) = (s.f_hit, s.f_back)
+    let (mine, theirs) = (s.u_hp[i], s.u_hp[j])
+    assert war.attack(mut s, i, 103)
+    assert (s.u_hp[i], s.u_hp[j]) == (mine - back, theirs - hit)
+    assert !war.attack(mut s, i, 103)
+}
+
+test "archers shoot over a gap and cannot fight up close" {
+    assert strike(war.ARCHER, war.SWORDSMAN) == (0, 0)
+    let s = duel(war.ARCHER, war.SWORDSMAN)
+    let assert .Some(i) = war.unit_on(s, 113)
+    assert war.forecast(mut s, i, 123, 103)
+    assert s.f_back == 0
+}
+
+/// A spot on First Bread, which is 12 wide.
+priv fn at(x: i32, y: i32) -> i32 { y * 12 + x }
+
+test "the town grows out from its centre" {
+    let s = war.begin(1, 0)
+    s.food = [900, 900]
+    s.gold = [900, 900]
+    // Beside the centre, beside the house, and nowhere else.
+    assert !war.build(mut s, war.BARRACKS, at(8, 11))
+    assert !war.build(mut s, war.BARRACKS, at(3, 10))
+    assert war.build(mut s, war.BARRACKS, at(4, 10))
+    assert war.build(mut s, war.STABLE, at(6, 11)) == false
+    // A mill needs wheat and a villager standing in it; farms need the mill.
+    assert !war.build(mut s, war.FARM, at(4, 9))
+    assert !war.build(mut s, war.MILL, at(2, 9))
+    let assert .Some(v) = war.unit_on(s, at(6, 10))
+    assert war.march(mut s, v, at(3, 10))
+    assert war.build(mut s, war.MILL, at(3, 10))
+    assert war.build(mut s, war.FARM, at(2, 9))
+    assert s.u_done[v] == 1
+    let food = s.food[0]
+    war.end_turn(mut s)
+    war.end_turn(mut s)
+    assert s.food[0] == food + 20 + 15 + 10
+}
+
+test "castles stand apart from the town" {
+    let s = war.begin(1, 0)
+    assert !war.fits(s, war.CASTLE, 0, at(4, 10))
+    assert war.fits(s, war.CASTLE, 0, at(8, 9))
+    assert !war.fits(s, war.CASTLE, 0, at(3, 10))
+}
+
+test "you cannot train past your room" {
+    let s = war.begin(1, 0)
+    s.food = [9000, 0]
+    s.gold = [9000, 0]
+    let assert .Some(b) = war.building_on(s, 11 * 12 + 4)
+    assert war.train(mut s, b, war.VILLAGER)
+    // One order a turn, and nobody can train on an occupied spot.
+    assert !war.train(mut s, b, war.VILLAGER)
+    war.end_turn(mut s)
+    war.end_turn(mut s)
+    assert !war.train(mut s, b, war.VILLAGER)
+    assert !war.train(mut s, b, war.KNIGHT)
+}
+
+test "losing the commander loses the battle" {
+    let s = war.begin(0, 0)
+    for i in 0..war.UNITS { if s.u_hero[i] == war.YSOLDE { s.u_kind[i] = 0 } }
+    war.end_turn(mut s)
+    assert s.result == war.LOST
+}
+
+test "heroes keep their levels" {
+    let s = war.begin(1, 0x00010403)
+    assert war.hero_levels(s, 0x00090403) == 0x00090403
+    let gentle = war.begin(1, 0x01000000)
+    assert (war.hero_levels(gentle, 0) & 255) == 3
+}

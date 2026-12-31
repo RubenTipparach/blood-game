@@ -1,0 +1,277 @@
+/// The computer player. It can run either side: the enemy in the game, and both in the tests, where
+/// a mission it can win for the player is a mission that can be won.
+namespace steward
+
+const UNIT: i32 = 1
+const BUILT: i32 = 2
+const TRAINED: i32 = 3
+
+fn worth(s: war.State, spot: i32) -> i32 {
+    if war.unit_on(s, spot) is .Some(j) {
+        let k = war.KINDS[s.u_kind[j].to_u64()]
+        return (k.food + k.gold) / 4 + if s.u_hero[j] != 0 { 40 } else { 0 }
+    }
+    if war.building_on(s, spot) is .Some(b) {
+        return match s.b_kind[b] {
+            war.CENTRE | war.CASTLE => 40,
+            war.FARM | war.HOUSE => 6,
+            _ => 18,
+        }
+    }
+    0
+}
+
+/// How good is it to strike `to` from `from`? The forecast is left in the state.
+fn appeal(mut s: war.State, i: u64, from: i32, to: i32) -> i32 {
+    if !war.forecast(mut s, i, from, to) { return -war.NO_WAY }
+    let left = if war.unit_on(s, to) is .Some(j) { s.u_hp[j] } else if war.building_on(s, to) is .Some(b) { s.b_hp[b] } else { 0 }
+    let score = s.f_hit * 6 + worth(s, to) / 2 + war.cover(s, from) * 5 - s.f_back * 5
+    if s.f_hit >= left { score += 50 + worth(s, to) }
+    if s.f_back >= s.u_hp[i] { score -= 90 }
+    // A commander or a villager has more to lose.
+    if s.u_hero[i] == war.YSOLDE { score -= s.f_back * 5 + exposure(s, i, from) * 30 }
+    if s.u_kind[i] == war.VILLAGER { score -= 60 }
+    score
+}
+
+/// Enemies who could be on top of a spot next turn, roughly.
+fn exposure(s: war.State, i: u64, spot: i32) -> i32 {
+    let n: i32 = 0
+    for j in 0..war.UNITS {
+        if s.u_kind[j] == 0 || s.u_side[j] == s.u_side[i] || s.u_kind[j] == war.VILLAGER { continue }
+        if war.distance(s, s.u_spot[j], spot) <= war.KINDS[s.u_kind[j].to_u64()].move_ / 2 { n += 1 }
+    }
+    n
+}
+
+fn is_enemy(s: war.State, i: u64, spot: i32) -> bool {
+    if war.unit_on(s, spot) is .Some(j) { return s.u_side[j] != s.u_side[i] }
+    if war.building_on(s, spot) is .Some(b) { return s.b_side[b] != s.u_side[i] }
+    false
+}
+
+fn note(mut s: war.State, did: i32, i: i32, from: i32, to: i32, target: i32) {
+    s.ai_did = did
+    s.ai_unit = i
+    s.ai_from = from
+    s.ai_to = to
+    s.ai_target = target
+}
+
+/// How far a unit will go for a fight. Their commanders stay near their post, and so does our whole
+/// side while it waits for them.
+fn leash(s: war.State, i: u64) -> i32 {
+    if s.side == 1 && s.u_hero[i] != 0 { 5 } else if s.side == 0 && holds(s) { s.leash } else { war.NO_WAY }
+}
+
+/// The best attack open to a unit: (score, from, target).
+fn best_blow(mut s: war.State, i: u64) -> (i32, i32, i32) {
+    war.reach(mut s, i)
+    let far = leash(s, i)
+    let best = (-war.NO_WAY, -1i32, -1i32)
+    for to in 0..s.w * s.h {
+        if !is_enemy(s, i, to) { continue }
+        for from in 0..s.w * s.h {
+            if war.distance(s, from, to) > 3 || !war.can_stop(s, i, from) || s.cost[from.to_u64()] > far { continue }
+            let score = appeal(mut s, i, from, to) - s.cost[from.to_u64()] / 4
+            if score > best.0 { best = (score, from, to) }
+        }
+    }
+    best
+}
+
+/// Where a unit should be heading when there is nothing in reach.
+fn destination(mut s: war.State, i: u64) -> i32 {
+    war.spread(mut s, i, war.NO_WAY - 1, true)
+    let best: i32 = -1
+    let least = war.NO_WAY * 4
+    for spot in 0..s.w * s.h {
+        let c = s.cost[spot.to_u64()]
+        if c >= war.NO_WAY { continue }
+        if s.u_kind[i] == war.VILLAGER {
+            let kind = if war.ground(s, spot) == 'w' { war.MILL } else { war.MINE }
+            if !war.fits(s, kind, s.side, spot) { continue }
+            // Two villagers should not walk to the same field.
+            if s.unit_at[spot.to_u64()] != 0 && spot != s.u_spot[i] { continue }
+            if kind == war.MILL && war.has(s, s.side, war.MILL) { c += 14 }
+            if c < least { least = c; best = spot }
+            continue
+        }
+        if !is_enemy(s, i, spot) { continue }
+        let pull: i32 = if war.building_on(s, spot).is_some() {
+            if s.u_kind[i] == war.RAM { 0 } else { 12 }
+        } else if s.u_kind[i] == war.RAM { 60 } else { 0 }
+        if war.unit_on(s, spot) is .Some(j) {
+            if s.goal == maps.SLAY && s.side == 0 && s.u_hero[j] == s.arg { pull -= 8 }
+            pull -= (war.edge(s.u_kind[i], s.u_kind[j]) - 100) / 10
+        }
+        if c + pull < least { least = c + pull; best = spot }
+    }
+    best
+}
+
+/// Go as far towards `goal` as this turn allows.
+fn advance(mut s: war.State, i: u64, goal: i32) {
+    if goal < 0 { return }
+    war.spread(mut s, i, war.NO_WAY - 1, true)
+    let route = s.prev
+    war.reach(mut s, i)
+    let at = goal
+    while at >= 0 && at != s.u_spot[i] {
+        if war.can_stop(s, i, at) { war.march(mut s, i, at); return }
+        at = route[at.to_u64()]
+    }
+}
+
+fn provoked(s: war.State, i: u64) -> bool {
+    // Their commanders do not come to you.
+    if s.u_hero[i] == 0 && s.turn >= maps.ALL[s.mission.to_u64()].wakes { return true }
+    for j in 0..war.UNITS {
+        if s.u_kind[j] != 0 && s.u_side[j] != s.side && war.distance(s, s.u_spot[i], s.u_spot[j]) <= 4 { return true }
+    }
+    false
+}
+
+/// Our side lets the enemy come to it first, and at a ford it never leaves.
+fn holds(s: war.State) -> bool {
+    s.side == 0 && (s.goal == maps.HOLD || s.turn < maps.ALL[s.mission.to_u64()].wakes + 3)
+}
+
+/// The commander keeps out of reach, but not out of sight.
+fn shelter(mut s: war.State, i: u64) {
+    war.reach(mut s, i)
+    let best = s.u_spot[i]
+    let least = war.NO_WAY
+    for spot in 0..s.w * s.h {
+        if !war.can_stop(s, i, spot) { continue }
+        let score = exposure(s, i, spot) * 20 - war.cover(s, spot) * 3 + s.cost[spot.to_u64()] / 2
+        if score < least { least = score; best = spot }
+    }
+    let _ = war.march(mut s, i, best)
+}
+
+fn command(mut s: war.State, i: u64) {
+    let from = s.u_spot[i]
+    if s.u_guard[i] != 0 && !provoked(s, i) {
+        war.rest(mut s, i)
+        note(mut s, UNIT, i.to_i32(), from, from, -1)
+        return
+    }
+    s.u_guard[i] = 0
+    if s.u_kind[i] == war.VILLAGER {
+        advance(mut s, i, destination(mut s, i))
+        let to = s.u_spot[i]
+        let kind = if war.ground(s, to) == 'w' { war.MILL } else { war.MINE }
+        if !war.build(mut s, kind, to) { war.rest(mut s, i) }
+        note(mut s, UNIT, i.to_i32(), from, to, -1)
+        return
+    }
+    let (score, at, target) = best_blow(mut s, i)
+    if target >= 0 && score > (if s.side == 0 { 10 } else { 0 }) {
+        if at != from { war.march(mut s, i, at) }
+        war.attack(mut s, i, target)
+        note(mut s, UNIT, i.to_i32(), from, at, target)
+        return
+    }
+    if s.u_hero[i] == war.YSOLDE { shelter(mut s, i) }
+    else if !holds(s) && leash(s, i) > 5 { advance(mut s, i, destination(mut s, i)) }
+    war.rest(mut s, i)
+    note(mut s, UNIT, i.to_i32(), from, s.u_spot[i], -1)
+}
+
+fn count(s: war.State, side: i32, kind: i32) -> i32 {
+    let n: i32 = 0
+    for i in 0..war.UNITS { if s.u_kind[i] == kind && s.u_side[i] == side { n += 1 } }
+    n
+}
+
+fn works(s: war.State, side: i32, kind: i32) -> i32 {
+    let n: i32 = 0
+    for i in 0..war.BUILDINGS { if s.b_kind[i] == kind && s.b_side[i] == side { n += 1 } }
+    n
+}
+
+/// How much we would like one more of this kind, given who we face.
+fn wish(s: war.State, kind: i32) -> i32 {
+    let them = 1 - s.side
+    if kind == war.VILLAGER {
+        let open: i32 = 0
+        for spot in 0..s.w * s.h {
+            if war.fits(s, war.MILL, s.side, spot) || war.fits(s, war.MINE, s.side, spot) { open += 1 }
+        }
+        let have = count(s, s.side, war.VILLAGER)
+        return if have < 2 && open > have { 90 } else { 0 }
+    }
+    if kind == war.RAM {
+        return if war.has(s, them, war.CASTLE) && count(s, s.side, war.RAM) < 2 { 70 } else { 0 }
+    }
+    let score: i32 = 30 + war.KINDS[kind.to_u64()].atk
+    for other: i32 in war.SPEARMAN..war.RAM + 1 {
+        let n = count(s, them, other)
+        score += n * (war.edge(kind, other) - war.edge(other, kind)) / 12
+    }
+    // A mixed army beats a pile of one kind.
+    score - count(s, s.side, kind) * 7
+}
+
+/// Order one building or one unit. False when nothing is worth it.
+fn govern(mut s: war.State) -> bool {
+    let me = s.side
+    if war.has(s, me, war.CENTRE) {
+        let order: i32 = 0
+        if war.headcount(s, me) + 1 >= war.room_for(s, me) && war.room_for(s, me) < 20 { order = war.HOUSE }
+        else if war.has(s, me, war.MILL) && works(s, me, war.FARM) < 3 { order = war.FARM }
+        else if !war.has(s, me, war.BARRACKS) { order = war.BARRACKS }
+        else if !war.has(s, me, war.STABLE) { order = war.STABLE }
+        else if !war.has(s, me, war.RANGE) { order = war.RANGE }
+        else if s.gold[me.to_u64()] > 170 && !war.has(s, me, war.SMITHY) { order = war.SMITHY }
+        if order != 0 {
+            for spot in 0..s.w * s.h {
+                if war.build(mut s, order, spot) { note(mut s, BUILT, -1, spot, spot, order); return true }
+            }
+        }
+    }
+    let best: i32 = 0
+    let at: u64 = 0
+    let kind: i32 = 0
+    for b in 0..war.BUILDINGS {
+        if s.b_kind[b] == 0 || s.b_side[b] != me || s.b_done[b] != 0 { continue }
+        for k: i32 in war.VILLAGER..war.RAM + 1 {
+            if !war.trains(s.b_kind[b], k) || !war.affords(s, war.KINDS[k.to_u64()].food, war.KINDS[k.to_u64()].gold) { continue }
+            let w = wish(s, k)
+            if w > best { best = w; at = b; kind = k }
+        }
+        // One blocked building must not stop the rest.
+        if kind != 0 && at == b && !war.train(mut s, b, kind) { best = 0; kind = 0 }
+        else if kind != 0 && at == b {
+            // Their recruits gather until the whole army marches.
+            if me == 1 { if war.unit_on(s, s.b_spot[b]) is .Some(i) { s.u_guard[i] = 1 } }
+            note(mut s, TRAINED, -1, s.b_spot[b], s.b_spot[b], kind)
+            return true
+        }
+    }
+    false
+}
+
+/// Give one order for the side whose turn it is. False when it has nothing left to do.
+pub fn order(mut s: war.State) -> bool {
+    note(mut s, 0, -1, -1, -1, -1)
+    if s.result != war.PLAYING { return false }
+    // Whoever has the best blow goes first; those with none follow.
+    let best = -war.NO_WAY * 2
+    let who: Option<u64> = .None
+    for i in 0..war.UNITS {
+        if s.u_kind[i] == 0 || s.u_side[i] != s.side || s.u_done[i] != 0 { continue }
+        let score = best_blow(mut s, i).0
+        if score > best { best = score; who = .Some(i) }
+    }
+    if who is .Some(i) { command(mut s, i); return true }
+    govern(mut s)
+}
+
+/// Play both sides until someone wins or `turns` run out.
+pub fn play_out(mut s: war.State, turns: i32) {
+    while s.result == war.PLAYING && s.turn <= turns {
+        if !order(mut s) { war.end_turn(mut s) }
+    }
+}

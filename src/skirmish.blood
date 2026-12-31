@@ -1,0 +1,15 @@
+/// Watch the computer play the campaign against itself:  blood run --release skirmish.main
+namespace skirmish
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for m in 0..maps.COUNT {
+        for leash: i32 in 2..10 {
+            let s = war.begin(m, 0)
+            s.leash = leash
+            steward.play_out(mut s, 40)
+            let ours = war.headcount(s, 0)
+            let theirs = war.headcount(s, 1)
+            std.sys.Stdio.write_out("mission $m, leash $leash: result ${s.result} on turn ${s.turn}, $ours of ours and $theirs of theirs left\n")?
+        }
+    }
+}

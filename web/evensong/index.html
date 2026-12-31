@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Evensong</title>
+<meta name="description" content="A puzzle platformer aboard an abandoned station, and aboard the same station on the night of the rite.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23160607'/%3E%3Cpath d='M6 8h4v6H6z' fill='%23d8c8a0'/%3E%3Cpath d='M8 1c3 4 2 6 0 6S5 5 8 1z' fill='%23ffb84d'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage" data-world="station">
+  <header id="hud" hidden>
+    <span id="room"></span>
+    <span id="wicks" role="img"></span>
+    <button id="to-menu" type="button">Rooms</button>
+  </header>
+  <div id="screen">
+    <canvas id="view" width="1920" height="1088" aria-label="The game"></canvas>
+    <p id="notice" role="status"></p>
+    <section id="menu">
+      <a id="home" href="../">All games</a>
+      <h1>Evensong</h1>
+      <p class="lede">Twelve people stopped answering. Nine years later, you have the salvage rights.</p>
+      <button id="start" type="button" disabled>Loading</button>
+      <nav id="rooms" aria-label="Rooms"></nav>
+      <p class="keys"><kbd>←</kbd> <kbd>→</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>X</kbd> cross over &nbsp; hold <kbd>Z</kbd> rewind &nbsp; <kbd>R</kbd> restart &nbsp; <kbd>M</kbd> mute</p>
+    </section>
+    <section id="ending" hidden>
+      <p>Eleven candles are out.</p>
+      <p>The airlock cycles. The manifest on the wall lists a crew of twelve. The last line is in your handwriting, and the ink is nine years dry.</p>
+      <p>Somewhere behind you, eleven voices wait for you to come in on the count.</p>
+      <button id="again" type="button">Return to the station</button>
+    </section>
+  </div>
+  <footer id="words" hidden>
+    <p id="log"></p>
+    <p id="hint"></p>
+  </footer>
+  <div id="pad" hidden>
+    <div><button type="button" data-key="left" aria-label="Left">◀</button><button type="button" data-key="right" aria-label="Right">▶</button></div>
+    <div><button type="button" data-key="rewind">Rewind</button><button type="button" data-key="shift">Cross</button><button type="button" data-key="jump">Jump</button></div>
+  </div>
+</main>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<title>Gravetide</title>
+<meta name="description" content="The last kingdom against the drowned dead: a turn-based campaign of spears, horses, wheat and walls.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M0 0h16v16H0z' fill='%230b0d10'/%3E%3Cpath d='M1 8l7-5 7 5-7 5z' fill='%239fe06a'/%3E%3Cpath d='M7 4h2v8H7z' fill='%230b0d10'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="game" data-mode="loading">
+  <section id="upper" aria-live="polite"><div id="info"></div></section>
+  <section id="lower">
+    <canvas id="field" aria-label="The battlefield"></canvas>
+    <div id="floats" aria-hidden="true"></div>
+    <header id="strip">
+      <span id="stores"></span>
+      <span id="phase"></span>
+      <button id="open-menu" type="button" aria-label="Menu">☰</button>
+    </header>
+    <p id="banner" role="status"></p>
+    <nav id="dock"></nav>
+  </section>
+  <canvas id="duel" hidden aria-label="Battle"></canvas>
+
+  <section id="title" class="sheet">
+    <a id="home" href="../">All games</a>
+    <h1>Gravetide</h1>
+    <p id="lede">The star went black, and the sea gave back its dead. One kingdom still keeps its lamps lit.</p>
+    <div id="chart"><div id="chart-map"></div></div>
+    <div id="brief"></div>
+  </section>
+
+  <section id="talk" hidden>
+    <div id="speech">
+      <div id="speaker"></div>
+      <p id="name"></p>
+      <p id="line"></p>
+      <span id="more" aria-hidden="true">▼</span>
+    </div>
+    <button id="skip" type="button">Skip</button>
+  </section>
+
+  <section id="sheet" class="sheet" hidden></section>
+</main>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

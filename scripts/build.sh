@@ -5,4 +5,5 @@ cd "$(dirname "$0")/.."
 rm -rf dist
 mkdir -p dist
 cp -R web/. dist/
-blood build web.root --target wasm32-unknown-unknown --emit cdylib -o dist/game.wasm
+blood build web.root --target wasm32-unknown-unknown --emit cdylib -o dist/evensong/game.wasm
+blood build warweb.root --target wasm32-unknown-unknown --emit cdylib -o dist/gravetide/war.wasm

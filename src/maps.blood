@@ -1,0 +1,277 @@
+/// GRAVETIDE's campaign maps, drawn twice: the ground, then what stands on it.
+namespace maps
+
+pub const COUNT: i32 = 6
+pub const H: u64 = 14
+
+pub const ROUT: i32 = 1
+pub const RAZE: i32 = 2
+pub const HOLD: i32 = 3
+pub const SLAY: i32 = 4
+
+/// Units that arrive around a spot at the start of the enemy's `turn`. Turn 0 is unused.
+pub struct Wave { pub turn: i32, pub x: i32, pub y: i32, pub units: str }
+
+/// Ground: `.` grass  `=` road  `f` forest  `h` hill  `^` mountain  `~` water  `b` bridge
+///         `w` wheat  `g` gold
+///
+/// Pieces, small letters ours and capitals theirs: v villager, s spearman, w swordsman, a archer,
+///         h horseman, k knight, r ram; y Ysolde, c Corin, m Maud; D Drusk, X Varr.
+///         1 town centre, 2 house, 3 barracks, 4 range, 5 stable, 6 smithy, 7 mill, 8 farm, 9 mine,
+///         0 castle. Theirs, in the same order: !@#?%^&*().
+pub struct Mission {
+    pub goal: i32
+    /// HOLD: the last turn to survive. SLAY: the hero to defeat.
+    pub arg: i32
+    /// Their starting units stay put until this turn, unless someone comes close.
+    pub wakes: i32
+    pub food: i32
+    pub gold: i32
+    pub their_food: i32
+    pub their_gold: i32
+    pub ground: [str; 14]
+    pub pieces: [str; 14]
+    pub waves: [Wave; 6]
+}
+
+const NONE: Wave = Wave { turn: 0, x: 0, y: 0, units: "" }
+
+pub const ALL: [Mission; 6] = [
+    // The Drowned Road
+    Mission {
+        goal: ROUT, arg: 0, wakes: 4, food: 0, gold: 0, their_food: 0, their_gold: 0,
+        ground: [
+            "^^^f.=.f^^",
+            "^h...=..f^",
+            "^..f.=...^",
+            "f....=.h.f",
+            "..f..==..f",
+            "~~.....=.~",
+            "~~~~~~~b~~",
+            "~~~~~~~b~~",
+            "~.f...==.~",
+            "..f..==..f",
+            "f....=...f",
+            "^.h..=.f.^",
+            "^^f..=..^^",
+            "^^^f.=.^^^",
+        ],
+        pieces: [
+            "..........",
+            "....D.....",
+            "..S...A...",
+            "..........",
+            "..H.......",
+            "..........",
+            "..........",
+            "..........",
+            "..........",
+            "..........",
+            "...s..s...",
+            "....y.h...",
+            "...a.w....",
+            "..........",
+        ],
+        waves: [NONE, NONE, NONE, NONE, NONE, NONE],
+    },
+    // Last Bread
+    Mission {
+        goal: RAZE, arg: 0, wakes: 7, food: 120, gold: 150, their_food: 20, their_gold: 10,
+        ground: [
+            "^^^^f..f^^^^",
+            "^g...h....f^",
+            "^....==...w^",
+            "f..f..=....f",
+            "..f...=..f..",
+            "~~~...=....~",
+            "~~~~~~b~~~~~",
+            "~~..~~b~~.~~",
+            "f.....=.....",
+            "..w...=..f..",
+            "..ww..=...g.",
+            "f.....==..gf",
+            "^f...h....f^",
+            "^^^f....^^^^",
+        ],
+        pieces: [
+            "............",
+            "...#.!.@....",
+            "............",
+            "...S........",
+            ".......A....",
+            "............",
+            "............",
+            "............",
+            "....s..s....",
+            ".....y......",
+            "......v.....",
+            "....12..c...",
+            "............",
+            "............",
+        ],
+        waves: [Wave { turn: 5, x: 6, y: 3, units: "SH" }, NONE, NONE, NONE, NONE, NONE],
+    },
+    // Ten Nights at the Ford
+    Mission {
+        goal: HOLD, arg: 10, wakes: 1, food: 150, gold: 150, their_food: 0, their_gold: 0,
+        ground: [
+            "^^f..=...f^^",
+            "^....=....h^",
+            "f..h.==....f",
+            ".f....=..f..",
+            "......=.....",
+            "~~b~~~b~~~b~",
+            "~~b~~~b~~~b~",
+            "..h...=...h.",
+            ".f....=....f",
+            "......==....",
+            "g.w....=..g.",
+            "f.ww...=...f",
+            "^......=..f^",
+            "^^f.f..=.^^^",
+        ],
+        pieces: [
+            "............",
+            "............",
+            "............",
+            ".....H......",
+            "..S....S....",
+            "............",
+            "............",
+            "......s.....",
+            "..s..y...w..",
+            ".....a.m....",
+            "....2v...c..",
+            "....13.v....",
+            "............",
+            "............",
+        ],
+        waves: [
+            Wave { turn: 2, x: 2, y: 1, units: "WA" },
+            Wave { turn: 3, x: 9, y: 1, units: "HH" },
+            Wave { turn: 5, x: 5, y: 1, units: "SWA" },
+            Wave { turn: 6, x: 2, y: 1, units: "HS" },
+            Wave { turn: 7, x: 9, y: 1, units: "WAH" },
+            Wave { turn: 9, x: 5, y: 0, units: "KS" },
+        ],
+    },
+    // The Bone Downs
+    Mission {
+        goal: RAZE, arg: 0, wakes: 8, food: 160, gold: 160, their_food: 100, their_gold: 100,
+        ground: [
+            "^^f....h....^^",
+            "^..w........g^",
+            "f.ww..==....gf",
+            "......=...f...",
+            "..h...=.......",
+            "......===.....",
+            "~~~.....=...~~",
+            "~~~~.h..=.~~~~",
+            "~~......=...~~",
+            "...f..===.....",
+            "......=...f...",
+            "f.w...=.....gf",
+            "^.ww..==....g^",
+            "^^f.....f...^^",
+        ],
+        pieces: [
+            "..............",
+            "...*..@%......",
+            "..&*..!#....(.",
+            "..............",
+            "....H.....H...",
+            "......A.H.....",
+            "..............",
+            "..............",
+            "..............",
+            ".....s..s.....",
+            "....a.y...m...",
+            "......v.c.....",
+            ".....21...v...",
+            "......3.......",
+        ],
+        waves: [NONE, NONE, NONE, NONE, NONE, NONE],
+    },
+    // The Black Sarn
+    Mission {
+        goal: RAZE, arg: 0, wakes: 9, food: 200, gold: 220, their_food: 120, their_gold: 140,
+        ground: [
+            "^^^^^f...f^^^^",
+            "^^g........w^^",
+            "^g..h.==..ww.^",
+            "^.....==.....^",
+            "^^^h..==..h^^^",
+            "^^^^^.==.^^^^^",
+            "f.....==.....f",
+            "...f..==..f...",
+            ".....==.......",
+            "..f..=....h...",
+            "g....=.....f..",
+            "g.w..==....w.g",
+            "^.w...=...ww.^",
+            "^^f...=....f^^",
+        ],
+        pieces: [
+            "..............",
+            "..(...@!...&..",
+            ".(....#?......",
+            "....A....A....",
+            "......)...D...",
+            ".....S..S.....",
+            "..............",
+            "..............",
+            "..............",
+            "......s..h....",
+            "....w.y.c.....",
+            "....a..m......",
+            "...v.21...v...",
+            ".....53.......",
+        ],
+        waves: [NONE, NONE, NONE, NONE, NONE, NONE],
+    },
+    // Gravetide
+    Mission {
+        goal: SLAY, arg: 5, wakes: 9, food: 220, gold: 240, their_food: 160, their_gold: 160,
+        ground: [
+            "^^^f...h...f^^^^",
+            "^g......=....w.^",
+            "^gg..h..=...ww.f",
+            "f.......==......",
+            "..f...h..=..f...",
+            "~~~.....==....~~",
+            "~~~~~~b~b~~~b~~~",
+            "~~~~~~b~b~~~b~~~",
+            "~~....===.....~~",
+            "...f..=.....f...",
+            "......=..h......",
+            "f.ww..==......gf",
+            "^.w....=.....gg^",
+            "^^f....=..f..^^^",
+        ],
+        pieces: [
+            "................",
+            ".(....@!%.X..&*.",
+            "..(..?.#.....*..",
+            ".........)......",
+            ".....S....K.S...",
+            "....A......A....",
+            "................",
+            "................",
+            "................",
+            ".....s....s.....",
+            "....w..y..h.....",
+            ".....a...m.c....",
+            "...v..21....v...",
+            "......34........",
+        ],
+        waves: [NONE, NONE, NONE, NONE, NONE, NONE],
+    },
+]
+
+pub fn width(mission: i32) -> i32 { ALL[mission.to_u64()].ground[0].len().to_i32() }
+
+/// What the ground is. Everything off the map is mountain.
+pub fn ground(mission: i32, x: i32, y: i32) -> u8 {
+    if x < 0 || y < 0 || x >= width(mission) || y >= H.to_i32() { return '^' }
+    ALL[mission.to_u64()].ground[y.to_u64()].byte(x.to_u64())
+}
