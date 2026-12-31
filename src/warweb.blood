@@ -1,0 +1,105 @@
+/// GRAVETIDE's WebAssembly surface. As in `web`, the page owns the state's memory, so copying it
+/// is a save and copying it back is an undo.
+namespace warweb
+
+@export("war_begin")
+pub fn war_begin(mut s: war.State, mission: i32, levels: u32) {
+    s = war.begin(std.num.clamp(mission, 0, maps.COUNT - 1), levels)
+}
+
+@export("war_reach")
+pub fn war_reach(mut s: war.State, unit: u32) { war.reach(mut s, unit.to_u64() % war.UNITS) }
+
+/// 1 march, 2 attack, 3 rest, 4 build (`who` is the kind), 5 train (`who` is the building).
+@export("war_order")
+pub fn war_order(mut s: war.State, what: u32, who: u32, arg: i32) -> u32 {
+    let i = who.to_u64()
+    let done = match what {
+        1 => war.march(mut s, i, arg),
+        2 => war.attack(mut s, i, arg),
+        3 => war.rest(mut s, i),
+        4 => war.build(mut s, who.to_i32(), arg),
+        5 => war.train(mut s, i, arg),
+        _ => false,
+    }
+    if done { 1 } else { 0 }
+}
+
+@export("war_forecast")
+pub fn war_forecast(mut s: war.State, unit: u32, from: i32, to: i32) -> u32 {
+    if war.forecast(mut s, unit.to_u64() % war.UNITS, from, to) { 1 } else { 0 }
+}
+
+@export("war_fits")
+pub fn war_fits(s: war.State, kind: i32, spot: i32) -> u32 { if war.fits(s, kind, s.side, spot) { 1 } else { 0 } }
+
+@export("war_trains")
+pub fn war_trains(works: i32, kind: i32) -> u32 { if war.trains(works, std.num.clamp(kind, 0, 7)) { 1 } else { 0 } }
+
+@export("war_end_turn")
+pub fn war_end_turn(mut s: war.State) { war.end_turn(mut s) }
+
+@export("war_ai")
+pub fn war_ai(mut s: war.State) -> u32 { if steward.order(mut s) { 1 } else { 0 } }
+
+@export("war_ground")
+pub fn war_ground(s: war.State, spot: i32) -> u32 { war.ground(s, spot).to_u32() }
+
+@export("war_levels")
+pub fn war_levels(s: war.State, before: u32) -> u32 { war.hero_levels(s, before) }
+
+/// 0 headcount, 1 room, by side; 2 attack, 3 defence, by unit; 4 cover, by spot.
+@export("war_ask")
+pub fn war_ask(s: war.State, what: u32, of: i32) -> i32 {
+    match what {
+        0 => war.headcount(s, of),
+        1 => war.room_for(s, of),
+        2 => war.attack_of(s, of.to_u64()),
+        3 => war.defence_of(s, of.to_u64()),
+        _ => war.cover(s, of),
+    }
+}
+
+/// One number from the tables, so the page never repeats them.
+@export("war_unit")
+pub fn war_unit(kind: u32, field: u32) -> i32 {
+    let k = war.KINDS[kind.to_u64() % 8]
+    match field {
+        0 => k.hp,
+        1 => k.atk,
+        2 => k.def,
+        3 => k.move_,
+        4 => k.reach,
+        5 => k.food,
+        _ => k.gold,
+    }
+}
+
+@export("war_works")
+pub fn war_works(kind: u32, field: u32) -> i32 {
+    let k = war.WORKS[kind.to_u64() % 11]
+    match field {
+        0 => k.hp,
+        1 => k.food,
+        2 => k.gold,
+        3 => k.gives_food,
+        4 => k.gives_gold,
+        5 => k.room,
+        _ => k.arrows,
+    }
+}
+
+@export("war_edge")
+pub fn war_edge(kind: i32, against: i32) -> i32 { war.edge(kind, against) }
+
+/// Names every export, so the linker keeps them.
+@export("war_root")
+pub fn root(_flag: u32) -> u32 {
+    let s = war.blank()
+    war_begin(mut s, 0, 0)
+    war_reach(mut s, 0)
+    war_end_turn(mut s)
+    let n = war_order(mut s, 0, 0, 0) + war_forecast(mut s, 0, 0, 0) + war_fits(s, 0, 0) + war_trains(0, 0) + war_ai(mut s)
+    let m = war_ask(s, 0, 0) + war_unit(0, 0) + war_works(0, 0) + war_edge(0, 0)
+    n + war_ground(s, 0) + war_levels(s, 0) + m.to_u32()
+}

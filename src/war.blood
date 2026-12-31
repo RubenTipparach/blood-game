@@ -1,0 +1,741 @@
+/// The rules of GRAVETIDE: a turn-based war on a grid, with a town behind it.
+///
+/// Nothing is random, so a forecast is a promise, and the same orders always give the same battle.
+/// The page, the tests and the computer player all give orders through the same functions here.
+namespace war
+
+pub const SPOTS: u64 = 224
+pub const UNITS: u64 = 48
+pub const BUILDINGS: u64 = 48
+
+pub const VILLAGER: i32 = 1
+pub const SPEARMAN: i32 = 2
+pub const SWORDSMAN: i32 = 3
+pub const ARCHER: i32 = 4
+pub const HORSEMAN: i32 = 5
+pub const KNIGHT: i32 = 6
+pub const RAM: i32 = 7
+
+pub const CENTRE: i32 = 1
+pub const HOUSE: i32 = 2
+pub const BARRACKS: i32 = 3
+pub const RANGE: i32 = 4
+pub const STABLE: i32 = 5
+pub const SMITHY: i32 = 6
+pub const MILL: i32 = 7
+pub const FARM: i32 = 8
+pub const MINE: i32 = 9
+pub const CASTLE: i32 = 10
+
+pub const YSOLDE: i32 = 1
+pub const CORIN: i32 = 2
+pub const MAUD: i32 = 3
+pub const DRUSK: i32 = 4
+pub const VARR: i32 = 5
+
+pub const PLAYING: i32 = 0
+pub const WON: i32 = 1
+pub const LOST: i32 = 2
+
+pub const NO_WAY: i32 = 9999
+
+/// Movement is counted in half-tiles of open ground, so a road can cost half.
+@derive(Copy)
+pub struct Kind {
+    pub hp: i32
+    pub atk: i32
+    pub def: i32
+    pub move_: i32
+    /// Fights at exactly this distance; high ground adds one to 2.
+    pub reach: i32
+    pub food: i32
+    pub gold: i32
+    /// The building that trains it.
+    pub from: i32
+}
+
+pub const KINDS: [Kind; 8] = [
+    Kind { hp: 0, atk: 0, def: 0, move_: 0, reach: 0, food: 0, gold: 0, from: 0 },
+    Kind { hp: 14, atk: 4, def: 0, move_: 8, reach: 1, food: 40, gold: 0, from: CENTRE },
+    Kind { hp: 22, atk: 8, def: 3, move_: 8, reach: 1, food: 40, gold: 10, from: BARRACKS },
+    Kind { hp: 24, atk: 10, def: 4, move_: 8, reach: 1, food: 45, gold: 25, from: BARRACKS },
+    Kind { hp: 18, atk: 9, def: 1, move_: 8, reach: 2, food: 35, gold: 30, from: RANGE },
+    Kind { hp: 24, atk: 10, def: 3, move_: 14, reach: 1, food: 60, gold: 35, from: STABLE },
+    Kind { hp: 32, atk: 12, def: 6, move_: 12, reach: 1, food: 80, gold: 70, from: CASTLE },
+    Kind { hp: 30, atk: 6, def: 5, move_: 6, reach: 1, food: 50, gold: 60, from: CASTLE },
+]
+
+@derive(Copy)
+pub struct Works {
+    pub hp: i32
+    pub def: i32
+    pub food: i32
+    pub gold: i32
+    /// What it brings in each turn.
+    pub gives_food: i32
+    pub gives_gold: i32
+    /// How many more units it lets you keep.
+    pub room: i32
+    /// The damage of the arrows it looses at the start of its owner's turn.
+    pub arrows: i32
+}
+
+pub const WORKS: [Works; 11] = [
+    Works { hp: 0, def: 0, food: 0, gold: 0, gives_food: 0, gives_gold: 0, room: 0, arrows: 0 },
+    Works { hp: 60, def: 4, food: 0, gold: 0, gives_food: 20, gives_gold: 20, room: 8, arrows: 4 },
+    Works { hp: 20, def: 1, food: 20, gold: 20, gives_food: 0, gives_gold: 0, room: 4, arrows: 0 },
+    Works { hp: 34, def: 2, food: 0, gold: 60, gives_food: 0, gives_gold: 0, room: 0, arrows: 0 },
+    Works { hp: 34, def: 2, food: 0, gold: 70, gives_food: 0, gives_gold: 0, room: 0, arrows: 0 },
+    Works { hp: 34, def: 2, food: 20, gold: 80, gives_food: 0, gives_gold: 0, room: 0, arrows: 0 },
+    Works { hp: 30, def: 2, food: 0, gold: 90, gives_food: 0, gives_gold: 0, room: 0, arrows: 0 },
+    Works { hp: 24, def: 1, food: 0, gold: 40, gives_food: 15, gives_gold: 0, room: 0, arrows: 0 },
+    Works { hp: 12, def: 0, food: 0, gold: 25, gives_food: 10, gives_gold: 0, room: 0, arrows: 0 },
+    Works { hp: 24, def: 1, food: 30, gold: 0, gives_food: 0, gives_gold: 25, room: 0, arrows: 0 },
+    Works { hp: 80, def: 6, food: 100, gold: 120, gives_food: 0, gives_gold: 0, room: 4, arrows: 7 },
+]
+
+/// The whole battle. JavaScript reads this memory directly, so `web/gravetide/js/war.js`
+/// repeats the field order. Side 0 is the player; empty slots have kind 0.
+@repr(C)
+pub struct State {
+    pub mission: i32
+    pub turn: i32
+    pub side: i32
+    pub result: i32
+    pub w: i32
+    pub h: i32
+    pub goal: i32
+    pub arg: i32
+    /// 1 gives our units two levels to start with.
+    pub gentle: i32
+    /// How far the computer strays when it plays our side.
+    pub leash: i32
+    pub food: [i32; 2]
+    pub gold: [i32; 2]
+    /// Which sides began with a town centre, and so lose without one.
+    pub towns: i32
+    /// The last blow struck, for the page to act out.
+    pub hit: i32
+    pub back: i32
+    pub killed: i32
+    pub fell: i32
+    pub level_up: i32
+    /// The last forecast: both blows, and whether each is a strong (1) or weak (-1) match.
+    pub f_hit: i32
+    pub f_back: i32
+    pub f_edge: i32
+    pub f_back_edge: i32
+    /// The computer's last order: 0 none, 1 unit acted, 2 built, 3 trained.
+    pub ai_did: i32
+    pub ai_unit: i32
+    pub ai_from: i32
+    pub ai_to: i32
+    pub ai_target: i32
+    /// Arrows loosed by towns and castles as this turn began.
+    pub shots: i32
+    pub shot_from: [i32; 16]
+    pub shot_to: [i32; 16]
+    pub shot_hit: [i32; 16]
+    pub u_kind: [i32; 48]
+    pub u_side: [i32; 48]
+    pub u_spot: [i32; 48]
+    pub u_hp: [i32; 48]
+    pub u_max: [i32; 48]
+    pub u_level: [i32; 48]
+    pub u_xp: [i32; 48]
+    pub u_hero: [i32; 48]
+    pub u_moved: [i32; 48]
+    pub u_done: [i32; 48]
+    pub u_guard: [i32; 48]
+    pub b_kind: [i32; 48]
+    pub b_side: [i32; 48]
+    pub b_spot: [i32; 48]
+    pub b_hp: [i32; 48]
+    pub b_done: [i32; 48]
+    /// Slot + 1 of whatever stands on each spot, `y * w + x`.
+    pub unit_at: [i32; 224]
+    pub building_at: [i32; 224]
+    /// Filled by `reach`: the cost to get to each spot, and the spot before it.
+    pub cost: [i32; 224]
+    pub prev: [i32; 224]
+}
+
+pub fn blank() -> State {
+    State {
+        mission: 0, turn: 1, side: 0, result: PLAYING, w: 0, h: 0, goal: 0, arg: 0, gentle: 0, leash: 5,
+        food: [0; 2], gold: [0; 2], towns: 0,
+        hit: 0, back: 0, killed: 0, fell: 0, level_up: 0,
+        f_hit: 0, f_back: 0, f_edge: 0, f_back_edge: 0,
+        ai_did: 0, ai_unit: 0, ai_from: 0, ai_to: 0, ai_target: 0,
+        shots: 0, shot_from: [0; 16], shot_to: [0; 16], shot_hit: [0; 16],
+        u_kind: [0; 48], u_side: [0; 48], u_spot: [0; 48], u_hp: [0; 48], u_max: [0; 48],
+        u_level: [0; 48], u_xp: [0; 48], u_hero: [0; 48], u_moved: [0; 48], u_done: [0; 48], u_guard: [0; 48],
+        b_kind: [0; 48], b_side: [0; 48], b_spot: [0; 48], b_hp: [0; 48], b_done: [0; 48],
+        unit_at: [0; 224], building_at: [0; 224], cost: [0; 224], prev: [0; 224],
+    }
+}
+
+pub fn ground(s: State, spot: i32) -> u8 { maps.ground(s.mission, spot % s.w, spot / s.w) }
+
+/// The unit on a spot.
+pub fn unit_on(s: State, spot: i32) -> Option<u64> {
+    let i = s.unit_at[spot.to_u64()]
+    if i > 0 { .Some((i - 1).to_u64()) } else { .None }
+}
+
+pub fn building_on(s: State, spot: i32) -> Option<u64> {
+    let i = s.building_at[spot.to_u64()]
+    if i > 0 { .Some((i - 1).to_u64()) } else { .None }
+}
+
+fn gap(a: i32, b: i32) -> i32 { if a > b { a - b } else { b - a } }
+
+pub fn distance(s: State, a: i32, b: i32) -> i32 { gap(a % s.w, b % s.w) + gap(a / s.w, b / s.w) }
+
+/// Side by side or corner to corner.
+fn touching(s: State, a: i32, b: i32) -> bool {
+    a != b && gap(a % s.w, b % s.w) <= 1 && gap(a / s.w, b / s.w) <= 1
+}
+
+pub fn mounted(kind: i32) -> bool { kind == HORSEMAN || kind == KNIGHT }
+
+// ── setting up ──────────────────────────────────────────────────────────────
+
+fn piece_kind(c: u8) -> (i32, i32) {
+    match c {
+        'v' => (VILLAGER, 0),
+        's' => (SPEARMAN, 0),
+        'w' => (SWORDSMAN, 0),
+        'a' => (ARCHER, 0),
+        'h' => (HORSEMAN, 0),
+        'k' => (KNIGHT, 0),
+        'r' => (RAM, 0),
+        'y' => (SWORDSMAN, YSOLDE),
+        'c' => (HORSEMAN, CORIN),
+        'm' => (ARCHER, MAUD),
+        'd' => (SWORDSMAN, DRUSK),
+        'x' => (KNIGHT, VARR),
+        _ => (0, 0),
+    }
+}
+
+/// (side, kind) of a building's character; kind 0 if it is not one.
+fn piece_works(c: u8) -> (i32, i32) {
+    let ours = "1234567890"
+    let theirs = "!@#?%^&*()"
+    for i in 0..10 {
+        if ours.byte(i) == c { return (0, i.to_i32() + 1) }
+        if theirs.byte(i) == c { return (1, i.to_i32() + 1) }
+    }
+    (0, 0)
+}
+
+/// Put a new unit on the board. Does nothing when every slot is taken.
+fn muster(mut s: State, kind: i32, side: i32, hero: i32, spot: i32) -> Option<u64> {
+    for i in 0..UNITS {
+        if s.u_kind[i] != 0 { continue }
+        s.u_kind[i] = kind
+        s.u_side[i] = side
+        s.u_spot[i] = spot
+        s.u_hero[i] = hero
+        s.u_max[i] = KINDS[kind.to_u64()].hp + if hero != 0 { 8 } else { 0 }
+        s.u_hp[i] = s.u_max[i]
+        s.u_level[i] = 1
+        s.u_xp[i] = 0
+        s.u_moved[i] = 0
+        s.u_done[i] = 0
+        s.u_guard[i] = 0
+        s.unit_at[spot.to_u64()] = i.to_i32() + 1
+        if side == 0 && s.gentle != 0 { grow(mut s, i); grow(mut s, i) }
+        return .Some(i)
+    }
+    .None
+}
+
+fn raise(mut s: State, kind: i32, side: i32, spot: i32) -> bool {
+    for i in 0..BUILDINGS {
+        if s.b_kind[i] != 0 { continue }
+        s.b_kind[i] = kind
+        s.b_side[i] = side
+        s.b_spot[i] = spot
+        s.b_hp[i] = WORKS[kind.to_u64()].hp
+        s.b_done[i] = 0
+        s.building_at[spot.to_u64()] = i.to_i32() + 1
+        return true
+    }
+    false
+}
+
+fn grow(mut s: State, i: u64) {
+    s.u_level[i] += 1
+    s.u_max[i] += 2
+    s.u_hp[i] += 2
+}
+
+/// Set out a mission. `levels` carries our heroes' levels between missions, a byte each;
+/// the top byte asks for a gentle war.
+pub fn begin(mission: i32, levels: u32) -> State {
+    let s = blank()
+    let m = mission.to_u64()
+    s.mission = mission
+    s.gentle = (levels >> 24).to_i32()
+    s.w = maps.width(mission)
+    s.h = maps.H.to_i32()
+    s.goal = maps.ALL[m].goal
+    s.arg = maps.ALL[m].arg
+    s.food = [maps.ALL[m].food, maps.ALL[m].their_food]
+    s.gold = [maps.ALL[m].gold, maps.ALL[m].their_gold]
+    for y in 0..maps.H {
+        for x in 0..s.w.to_u64() {
+            let spot = (y * s.w.to_u64() + x).to_i32()
+            let c = maps.ALL[m].pieces[y].byte(x)
+            let theirs = c >= 'A' && c <= 'Z'
+            let (kind, hero) = piece_kind(if theirs { c + 32 } else { c })
+            if kind != 0 {
+                if muster(mut s, kind, if theirs { 1 } else { 0 }, hero, spot) is .Some(i) {
+                    if theirs { s.u_guard[i] = 1 }
+                    if hero >= YSOLDE && hero <= MAUD {
+                        let level = ((levels >> ((hero - 1) * 8).to_u32()) & 255).to_i32()
+                        while s.u_level[i] < level { grow(mut s, i) }
+                    }
+                }
+            }
+            let (side, works) = piece_works(c)
+            if works != 0 {
+                raise(mut s, works, side, spot)
+                if works == CENTRE { s.towns |= side + 1 }
+            }
+        }
+    }
+    s
+}
+
+// ── movement ────────────────────────────────────────────────────────────────
+
+/// Half-tiles to step onto this ground, or NO_WAY.
+pub fn step_cost(ground: u8, kind: i32) -> i32 {
+    match ground {
+        '=' | 'b' => 1,
+        '.' | 'w' | 'g' => 2,
+        'f' | 'h' => if mounted(kind) || kind == RAM { 6 } else { 3 },
+        _ => NO_WAY,
+    }
+}
+
+/// Spread out from unit `i` as far as `budget`, filling `cost` and `prev`. Enemies bar the way,
+/// unless `through`: then they only make it longer, which is how to plan a march at them.
+pub fn spread(mut s: State, i: u64, budget: i32, through: bool) {
+    let size = s.w * s.h
+    for k in 0..SPOTS { s.cost[k] = NO_WAY; s.prev[k] = -1 }
+    s.cost[s.u_spot[i].to_u64()] = 0
+    let kind = s.u_kind[i]
+    let side = s.u_side[i]
+    let changed = true
+    while changed {
+        changed = false
+        for at in 0..size {
+            let here = s.cost[at.to_u64()]
+            if here >= budget { continue }
+            for d: i32 in 0..4 {
+                let x = at % s.w + if d == 0 { 1 } else if d == 1 { -1 } else { 0 }
+                let y = at / s.w + if d == 2 { 1 } else if d == 3 { -1 } else { 0 }
+                if x < 0 || y < 0 || x >= s.w || y >= s.h { continue }
+                let to = y * s.w + x
+                let total = here + step_cost(ground(s, to), kind)
+                if total >= s.cost[to.to_u64()] { continue }
+                let barred = false
+                if unit_on(s, to) is .Some(u) { if s.u_side[u] != side { barred = true } }
+                if building_on(s, to) is .Some(b) { if s.b_side[b] != side { barred = true } }
+                if barred { if through { total += 12 } else { continue } }
+                if total > budget || total >= s.cost[to.to_u64()] { continue }
+                s.cost[to.to_u64()] = total
+                s.prev[to.to_u64()] = at
+                changed = true
+            }
+        }
+    }
+}
+
+/// Where unit `i` can go this turn.
+pub fn reach(mut s: State, i: u64) {
+    spread(mut s, i, if s.u_moved[i] != 0 { 0 } else { KINDS[s.u_kind[i].to_u64()].move_ }, false)
+}
+
+/// After `reach`: may the unit stop there?
+pub fn can_stop(s: State, i: u64, spot: i32) -> bool {
+    s.cost[spot.to_u64()] < NO_WAY && (s.unit_at[spot.to_u64()] == 0 || spot == s.u_spot[i])
+}
+
+fn place(mut s: State, i: u64, spot: i32) {
+    s.unit_at[s.u_spot[i].to_u64()] = 0
+    s.unit_at[spot.to_u64()] = i.to_i32() + 1
+    s.u_spot[i] = spot
+}
+
+fn ready(s: State, i: u64) -> bool {
+    i < UNITS && s.result == PLAYING && s.u_kind[i] != 0 && s.u_side[i] == s.side && s.u_done[i] == 0
+}
+
+fn on_map(s: State, spot: i32) -> bool { spot >= 0 && spot < s.w * s.h }
+
+pub fn march(mut s: State, i: u64, spot: i32) -> bool {
+    if !ready(s, i) || s.u_moved[i] != 0 || !on_map(s, spot) { return false }
+    reach(mut s, i)
+    if !can_stop(s, i, spot) { return false }
+    place(mut s, i, spot)
+    s.u_moved[i] = 1
+    true
+}
+
+pub fn rest(mut s: State, i: u64) -> bool {
+    if !ready(s, i) { return false }
+    s.u_done[i] = 1
+    true
+}
+
+// ── fighting ────────────────────────────────────────────────────────────────
+
+/// What a unit's blow is worth against another kind, in percent.
+pub fn edge(kind: i32, against: i32) -> i32 {
+    match kind {
+        SPEARMAN => if mounted(against) { 200 } else { 100 },
+        SWORDSMAN => if against == SPEARMAN { 150 } else { 100 },
+        ARCHER => if against == SPEARMAN || against == SWORDSMAN { 130 } else { 100 },
+        HORSEMAN | KNIGHT => {
+            if against == SPEARMAN { 75 } else if mounted(against) { 100 } else { 150 }
+        }
+        _ => 100,
+    }
+}
+
+/// The same against walls.
+pub fn siege(kind: i32) -> i32 {
+    match kind {
+        RAM => 450,
+        ARCHER | VILLAGER => 50,
+        _ => 100,
+    }
+}
+
+pub fn has(s: State, side: i32, kind: i32) -> bool {
+    for i in 0..BUILDINGS {
+        if s.b_kind[i] == kind && s.b_side[i] == side { return true }
+    }
+    false
+}
+
+pub fn attack_of(s: State, i: u64) -> i32 {
+    KINDS[s.u_kind[i].to_u64()].atk + s.u_level[i] - 1 + if s.u_hero[i] != 0 { 2 } else { 0 }
+        + if has(s, s.u_side[i], SMITHY) { 2 } else { 0 }
+}
+
+pub fn defence_of(s: State, i: u64) -> i32 {
+    KINDS[s.u_kind[i].to_u64()].def + s.u_level[i] / 2 + if s.u_hero[i] != 0 { 1 } else { 0 }
+}
+
+/// Shelter for whoever stands here.
+pub fn cover(s: State, spot: i32) -> i32 {
+    let land: i32 = match ground(s, spot) {
+        'f' => 1,
+        'h' => 2,
+        _ => 0,
+    }
+    if building_on(s, spot) is .Some(b) {
+        return std.num.max(land, if s.b_kind[b] == CASTLE { 4 } else { 2 })
+    }
+    land
+}
+
+/// Could unit `i` strike `to` from `from`?
+pub fn in_reach(s: State, i: u64, from: i32, to: i32) -> bool {
+    let d = distance(s, from, to)
+    let r = KINDS[s.u_kind[i].to_u64()].reach
+    d == r || r == 2 && d == 3 && ground(s, from) == 'h'
+}
+
+fn blow(s: State, i: u64, j: u64, at: i32) -> i32 {
+    let raw = attack_of(s, i) * edge(s.u_kind[i], s.u_kind[j]) / 100
+    std.num.max(raw - defence_of(s, j) - cover(s, at), 1)
+}
+
+fn sign(percent: i32) -> i32 { if percent > 100 { 1 } else if percent < 100 { -1 } else { 0 } }
+
+/// Work out an attack by `i`, standing at `from`, on `to`. False when there is nothing to hit.
+pub fn forecast(mut s: State, i: u64, from: i32, to: i32) -> bool {
+    s.f_hit = 0
+    s.f_back = 0
+    s.f_edge = 0
+    s.f_back_edge = 0
+    if !on_map(s, to) || !in_reach(s, i, from, to) { return false }
+    if unit_on(s, to) is .Some(j) {
+        if s.u_side[j] == s.u_side[i] { return false }
+        s.f_hit = std.num.min(blow(s, i, j, to), s.u_hp[j])
+        s.f_edge = sign(edge(s.u_kind[i], s.u_kind[j]))
+        if s.f_hit < s.u_hp[j] && in_reach(s, j, to, from) {
+            s.f_back = std.num.min(blow(s, j, i, from), s.u_hp[i])
+            s.f_back_edge = sign(edge(s.u_kind[j], s.u_kind[i]))
+        }
+        return true
+    }
+    if building_on(s, to) is .Some(b) {
+        if s.b_side[b] == s.u_side[i] { return false }
+        let raw = attack_of(s, i) * siege(s.u_kind[i]) / 100
+        s.f_hit = std.num.min(std.num.max(raw - WORKS[s.b_kind[b].to_u64()].def, 1), s.b_hp[b])
+        s.f_edge = sign(siege(s.u_kind[i]))
+        return true
+    }
+    false
+}
+
+fn hurt_unit(mut s: State, j: u64, by: i32) -> bool {
+    s.u_hp[j] -= by
+    if s.u_hp[j] > 0 { return false }
+    s.u_hp[j] = 0
+    s.unit_at[s.u_spot[j].to_u64()] = 0
+    s.u_kind[j] = 0
+    true
+}
+
+fn learn(mut s: State, i: u64, xp: i32) {
+    if s.u_kind[i] == VILLAGER || s.u_level[i] >= 9 { return }
+    s.u_xp[i] += xp
+    if s.u_xp[i] >= 100 {
+        s.u_xp[i] -= 100
+        grow(mut s, i)
+        s.level_up |= if s.u_side[i] == s.side { 1 } else { 2 }
+    }
+}
+
+pub fn attack(mut s: State, i: u64, to: i32) -> bool {
+    if !ready(s, i) || !forecast(mut s, i, s.u_spot[i], to) { return false }
+    s.hit = s.f_hit
+    s.back = s.f_back
+    s.killed = 0
+    s.fell = 0
+    s.level_up = 0
+    s.u_moved[i] = 1
+    s.u_done[i] = 1
+    if unit_on(s, to) is .Some(j) {
+        // Whoever is attacked stops standing guard.
+        s.u_guard[j] = 0
+        if hurt_unit(mut s, j, s.hit) { s.killed = 1 }
+        if s.back > 0 && hurt_unit(mut s, i, s.back) { s.fell = 1 }
+        if s.fell == 0 { learn(mut s, i, if s.killed != 0 { 60 } else { 25 }) }
+        if s.killed == 0 && s.back > 0 { learn(mut s, j, if s.fell != 0 { 60 } else { 15 }) }
+    } else if building_on(s, to) is .Some(b) {
+        s.b_hp[b] -= s.hit
+        if s.b_hp[b] <= 0 {
+            s.killed = 1
+            s.b_kind[b] = 0
+            s.building_at[to.to_u64()] = 0
+        }
+        learn(mut s, i, if s.killed != 0 { 40 } else { 10 })
+    }
+    judge(mut s)
+    true
+}
+
+// ── the town ────────────────────────────────────────────────────────────────
+
+pub fn headcount(s: State, side: i32) -> i32 {
+    let n: i32 = 0
+    for i in 0..UNITS { if s.u_kind[i] != 0 && s.u_side[i] == side { n += 1 } }
+    n
+}
+
+pub fn room_for(s: State, side: i32) -> i32 {
+    let n: i32 = 0
+    for i in 0..BUILDINGS { if s.b_kind[i] != 0 && s.b_side[i] == side { n += WORKS[s.b_kind[i].to_u64()].room } }
+    std.num.min(n, 20)
+}
+
+/// Houses, barracks and the rest grow out from the town centre.
+pub fn of_town(kind: i32) -> bool { kind >= CENTRE && kind <= SMITHY }
+
+fn beside(s: State, side: i32, spot: i32, town: bool) -> bool {
+    for i in 0..BUILDINGS {
+        if s.b_kind[i] == 0 || s.b_side[i] != side { continue }
+        let joins = if town { of_town(s.b_kind[i]) && distance(s, s.b_spot[i], spot) == 1 } else {
+            s.b_kind[i] == MILL && touching(s, s.b_spot[i], spot)
+        }
+        if joins { return true }
+    }
+    false
+}
+
+/// Is this somewhere `kind` can stand? Cost is a separate question.
+pub fn fits(s: State, kind: i32, side: i32, spot: i32) -> bool {
+    if !on_map(s, spot) || s.building_at[spot.to_u64()] != 0 { return false }
+    if unit_on(s, spot) is .Some(u) { if s.u_side[u] != side { return false } }
+    let g = ground(s, spot)
+    match kind {
+        HOUSE | BARRACKS | RANGE | STABLE | SMITHY => g == '.' && beside(s, side, spot, true),
+        FARM => (g == '.' || g == 'w') && beside(s, side, spot, false),
+        MILL => g == 'w',
+        MINE => g == 'g',
+        CASTLE => (g == '.' || g == 'h') && !beside(s, side, spot, true),
+        _ => false,
+    }
+}
+
+pub fn affords(s: State, food: i32, gold: i32) -> bool {
+    s.food[s.side.to_u64()] >= food && s.gold[s.side.to_u64()] >= gold
+}
+
+fn pay(mut s: State, food: i32, gold: i32) {
+    s.food[s.side.to_u64()] -= food
+    s.gold[s.side.to_u64()] -= gold
+}
+
+/// Mills, mines and castles are raised by the villager standing there. The rest are ordered from
+/// the town centre or the mill they attach to.
+pub fn needs_villager(kind: i32) -> bool { kind == MILL || kind == MINE || kind == CASTLE }
+
+pub fn build(mut s: State, kind: i32, spot: i32) -> bool {
+    if s.result != PLAYING || kind <= CENTRE || kind > CASTLE || !fits(s, kind, s.side, spot) { return false }
+    let food = WORKS[kind.to_u64()].food
+    let gold = WORKS[kind.to_u64()].gold
+    if !affords(s, food, gold) { return false }
+    if of_town(kind) && !has(s, s.side, CENTRE) { return false }
+    if needs_villager(kind) {
+        let .Some(i) = unit_on(s, spot) else { return false }
+        if s.u_kind[i] != VILLAGER || !ready(s, i) { return false }
+        if !raise(mut s, kind, s.side, spot) { return false }
+        s.u_moved[i] = 1
+        s.u_done[i] = 1
+    } else if !raise(mut s, kind, s.side, spot) { return false }
+    // It opens for business next turn.
+    s.b_done[(s.building_at[spot.to_u64()] - 1).to_u64()] = 1
+    pay(mut s, food, gold)
+    true
+}
+
+/// Castles train every kind of fighter; other buildings train their own.
+pub fn trains(works: i32, kind: i32) -> bool {
+    kind > 0 && (KINDS[kind.to_u64()].from == works || works == CASTLE && kind != VILLAGER)
+}
+
+pub fn train(mut s: State, b: u64, kind: i32) -> bool {
+    if s.result != PLAYING || b >= BUILDINGS || kind < VILLAGER || kind > RAM { return false }
+    if s.b_side[b] != s.side || s.b_done[b] != 0 || !trains(s.b_kind[b], kind) { return false }
+    let spot = s.b_spot[b]
+    if s.unit_at[spot.to_u64()] != 0 || headcount(s, s.side) >= room_for(s, s.side) { return false }
+    let food = KINDS[kind.to_u64()].food
+    let gold = KINDS[kind.to_u64()].gold
+    if !affords(s, food, gold) { return false }
+    let .Some(i) = muster(mut s, kind, s.side, 0, spot) else { return false }
+    s.u_moved[i] = 1
+    s.u_done[i] = 1
+    s.b_done[b] = 1
+    pay(mut s, food, gold)
+    true
+}
+
+// ── turns ───────────────────────────────────────────────────────────────────
+
+fn hero_alive(s: State, hero: i32) -> bool {
+    for i in 0..UNITS { if s.u_kind[i] != 0 && s.u_hero[i] == hero { return true } }
+    false
+}
+
+fn more_coming(s: State) -> bool {
+    for i in 0..6 { if maps.ALL[s.mission.to_u64()].waves[i].turn >= s.turn { return true } }
+    false
+}
+
+fn judge(mut s: State) {
+    if s.result != PLAYING { return }
+    let their_keep = has(s, 1, CENTRE) || has(s, 1, CASTLE)
+    let won = match s.goal {
+        maps.ROUT => headcount(s, 1) == 0 && !their_keep && !more_coming(s),
+        maps.RAZE => !their_keep,
+        maps.HOLD => s.turn > s.arg,
+        _ => !hero_alive(s, s.arg),
+    }
+    if won { s.result = WON }
+    // Falling with your last blow is still falling.
+    if !hero_alive(s, YSOLDE) || (s.towns & 1) != 0 && !has(s, 0, CENTRE) { s.result = LOST }
+}
+
+fn arrive(mut s: State) {
+    for n in 0..6 {
+        let wave = maps.ALL[s.mission.to_u64()].waves[n]
+        if wave.turn != s.turn || wave.turn == 0 { continue }
+        for k in 0..wave.units.len() {
+            let (kind, hero) = piece_kind(wave.units.byte(k) + 32)
+            let best: i32 = -1
+            let near = NO_WAY
+            for spot in 0..s.w * s.h {
+                if s.unit_at[spot.to_u64()] != 0 || s.building_at[spot.to_u64()] != 0 { continue }
+                if step_cost(ground(s, spot), kind) >= NO_WAY { continue }
+                let d = distance(s, spot, wave.y * s.w + wave.x)
+                if d < near { near = d; best = spot }
+            }
+            if best >= 0 { muster(mut s, kind, 1, hero, best) }
+        }
+    }
+}
+
+/// Towns and castles loose at the weakest enemy within two tiles.
+fn volley(mut s: State) {
+    for b in 0..BUILDINGS {
+        if s.b_kind[b] == 0 || s.b_side[b] != s.side { continue }
+        let arrows = WORKS[s.b_kind[b].to_u64()].arrows
+        if arrows == 0 || s.shots >= 16 { continue }
+        let pick: Option<u64> = .None
+        let least = NO_WAY
+        for i in 0..UNITS {
+            if s.u_kind[i] == 0 || s.u_side[i] == s.side || distance(s, s.b_spot[b], s.u_spot[i]) > 2 { continue }
+            if s.u_hp[i] < least { least = s.u_hp[i]; pick = .Some(i) }
+        }
+        if pick is .Some(i) {
+            let n = s.shots.to_u64()
+            s.shot_from[n] = s.b_spot[b]
+            s.shot_to[n] = s.u_spot[i]
+            s.shot_hit[n] = std.num.min(arrows, s.u_hp[i])
+            s.shots += 1
+            hurt_unit(mut s, i, arrows)
+        }
+    }
+}
+
+/// End this side's turn and open the other's: income, mending, arrows, arrivals.
+pub fn end_turn(mut s: State) {
+    if s.result != PLAYING { return }
+    s.side = 1 - s.side
+    if s.side == 0 { s.turn += 1 }
+    s.shots = 0
+    let me = s.side.to_u64()
+    for i in 0..UNITS {
+        s.u_moved[i] = 0
+        s.u_done[i] = 0
+        if s.u_kind[i] == 0 || s.u_side[i] != s.side { continue }
+        if s.building_at[s.u_spot[i].to_u64()] != 0 { s.u_hp[i] = std.num.min(s.u_hp[i] + 6, s.u_max[i]) }
+    }
+    for b in 0..BUILDINGS {
+        s.b_done[b] = 0
+        if s.b_kind[b] == 0 || s.b_side[b] != s.side { continue }
+        let kind = s.b_kind[b].to_u64()
+        s.food[me] += WORKS[kind].gives_food
+        s.gold[me] += WORKS[kind].gives_gold
+        // A villager indoors makes repairs.
+        if unit_on(s, s.b_spot[b]) is .Some(u) {
+            if s.u_kind[u] == VILLAGER { s.b_hp[b] = std.num.min(s.b_hp[b] + 10, WORKS[kind].hp) }
+        }
+    }
+    if s.side == 1 { arrive(mut s) }
+    volley(mut s)
+    judge(mut s)
+}
+
+/// Our heroes' levels, packed for `begin`. A hero who fell keeps the level in `before`.
+pub fn hero_levels(s: State, before: u32) -> u32 {
+    let out: u32 = 0
+    for h: i32 in YSOLDE..MAUD + 1 {
+        let shift = ((h - 1) * 8).to_u32()
+        let level = std.num.max((before >> shift) & 255, 1)
+        for i in 0..UNITS { if s.u_kind[i] != 0 && s.u_hero[i] == h { level = s.u_level[i].to_u32() } }
+        out |= level << shift
+    }
+    out
+}

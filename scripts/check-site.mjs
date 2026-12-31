@@ -1,11 +1,11 @@
-// Replay the recorded solutions through dist/game.wasm and the page's own loader, so a change to
+// Replay the recorded solutions through dist/evensong/game.wasm and the page's own loader, so a change to
 // the state layout in either language fails here and not in a player's browser.
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
 const root = new URL('../', import.meta.url);
-globalThis.fetch = async (url) => new Response(await readFile(new URL(`dist/${url}`, root)));
-const { loadGame, KEY } = await import(new URL('dist/js/game.js', root));
+globalThis.fetch = async (url) => new Response(await readFile(new URL(`dist/evensong/${url}`, root)));
+const { loadGame, KEY } = await import(new URL('dist/evensong/js/game.js', root));
 
 const tests = await readFile(new URL('src/sim_tests.blood', root), 'utf8');
 const solutions = [...tests.split('SOLUTIONS: ')[1].split('\n]')[0].matchAll(/"([a-l]+)"/g)].map((m) => m[1]);

@@ -116,12 +116,35 @@ def knee(x0, y0, x1, y1, a, b, bend):
 class Atlas:
     """Sprites as rows of frames, packed into one PNG with a JSON index."""
 
-    def __init__(self, width=1024):
-        self.width, self.items = width, []
+    def __init__(self, width=1024, gap=0):
+        self.width, self.gap, self.items = width, gap, []
 
     def add(self, name, frames, ax=0, ay=0):
         frames = frames if isinstance(frames, list) else [frames]
         self.items.append((name, frames, ax, ay))
+
+    def pack_tight(self):
+        """Each frame cut to what is drawn: its place is [x, y, w, h, left, top]."""
+        cells = []
+        for name, frames, _, _ in self.items:
+            for i, f in enumerate(frames):
+                ys, xs = np.nonzero(f.px[..., 3])
+                cells.append((name, i, xs.min(), ys.min(), f.px[ys.min():ys.max() + 1, xs.min():xs.max() + 1]))
+        cells.sort(key=lambda c: (-c[4].shape[0], c[0], c[1]))
+        x = y = row = 0
+        where = {}
+        for name, i, l, t, p in cells:
+            h, w = p.shape[:2]
+            if x + w > self.width:
+                x, y, row = 0, y + row, 0
+            where[name, i] = [x, y, w, h, int(l), int(t)]
+            x, row = x + w, max(row, h)
+        sheet = np.zeros((y + row, self.width, 4), np.uint8)
+        for name, i, _, _, p in cells:
+            x, y, w, h = where[name, i][:4]
+            sheet[y:y + h, x:x + w] = p
+        index = {name: {'w': fr[0].w, 'h': fr[0].h, 'ax': ax, 'ay': ay, 'at': [where[name, i] for i in range(len(fr))]} for name, fr, ax, ay in self.items}
+        return Image.fromarray(sheet), index
 
     def pack(self):
         cells = [(f.h, f.w, name, i, f) for name, frames, _, _ in self.items for i, f in enumerate(frames)]
@@ -132,7 +155,7 @@ class Atlas:
             if x + w > self.width:
                 x, y, row = 0, y + row, 0
             where[name, i] = (x, y, f)
-            x, row = x + w, max(row, h)
+            x, row = x + w + self.gap, max(row, h + self.gap)
         sheet = np.zeros((y + row, self.width, 4), np.uint8)
         for (x, y, f) in where.values():
             sheet[y:y + f.h, x:x + f.w] = f.px
