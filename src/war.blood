@@ -587,23 +587,18 @@ fn pay(mut s: State, food: i32, gold: i32) {
     s.gold[s.side.to_u64()] -= gold
 }
 
-/// Mills, mines and castles are raised by the villager standing there. The rest are ordered from
-/// the town centre or the mill they attach to.
-pub fn needs_villager(kind: i32) -> bool { kind == MILL || kind == MINE || kind == CASTLE }
-
+/// Every building is raised by a villager standing on the site, and that is the villager's turn.
 pub fn build(mut s: State, kind: i32, spot: i32) -> bool {
     if s.result != PLAYING || kind <= CENTRE || kind > CASTLE || !fits(s, kind, s.side, spot) { return false }
     let food = WORKS[kind.to_u64()].food
     let gold = WORKS[kind.to_u64()].gold
     if !affords(s, food, gold) { return false }
     if of_town(kind) && !has(s, s.side, CENTRE) { return false }
-    if needs_villager(kind) {
-        let .Some(i) = unit_on(s, spot) else { return false }
-        if s.u_kind[i] != VILLAGER || !ready(s, i) { return false }
-        if !raise(mut s, kind, s.side, spot) { return false }
-        s.u_moved[i] = 1
-        s.u_done[i] = 1
-    } else if !raise(mut s, kind, s.side, spot) { return false }
+    let .Some(i) = unit_on(s, spot) else { return false }
+    if s.u_kind[i] != VILLAGER || !ready(s, i) { return false }
+    if !raise(mut s, kind, s.side, spot) { return false }
+    s.u_moved[i] = 1
+    s.u_done[i] = 1
     // It opens for business next turn.
     s.b_done[(s.building_at[spot.to_u64()] - 1).to_u64()] = 1
     pay(mut s, food, gold)

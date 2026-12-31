@@ -1,7 +1,7 @@
 namespace war.tests
 
 /// For each mission, how boldly the computer has to play our side to win it.
-const WINS: [(i32, i32); 6] = [(8, 8), (8, 14), (8, 11), (8, 17), (8, 20), (9, 16)]
+const WINS: [(i32, i32); 6] = [(8, 8), (8, 13), (8, 11), (8, 15), (8, 20), (8, 15)]
 
 test "every mission can be won" {
     for m in 0..6 {
@@ -100,22 +100,38 @@ test "the town grows out from its centre" {
     s.food = [900, 900]
     s.gold = [900, 900]
     // Beside the centre, beside the house, and nowhere else.
-    assert !war.build(mut s, war.BARRACKS, at(8, 11))
-    assert !war.build(mut s, war.BARRACKS, at(3, 10))
-    assert war.build(mut s, war.BARRACKS, at(4, 10))
-    assert war.build(mut s, war.STABLE, at(6, 11)) == false
+    assert war.fits(s, war.BARRACKS, 0, at(4, 10)) && war.fits(s, war.BARRACKS, 0, at(5, 10))
+    assert !war.fits(s, war.BARRACKS, 0, at(8, 11)) && !war.fits(s, war.BARRACKS, 0, at(3, 10))
     // A mill needs wheat and a villager standing in it; farms need the mill.
     assert !war.build(mut s, war.FARM, at(4, 9))
     assert !war.build(mut s, war.MILL, at(2, 9))
     let assert .Some(v) = war.unit_on(s, at(6, 10))
     assert war.march(mut s, v, at(3, 10))
     assert war.build(mut s, war.MILL, at(3, 10))
-    assert war.build(mut s, war.FARM, at(2, 9))
+    assert war.fits(s, war.FARM, 0, at(2, 9))
+    assert !war.build(mut s, war.FARM, at(2, 9))
     assert s.u_done[v] == 1
     let food = s.food[0]
     war.end_turn(mut s)
     war.end_turn(mut s)
-    assert s.food[0] == food + 20 + 15 + 10
+    assert s.food[0] == food + 20 + 15
+}
+
+test "only villagers build" {
+    let s = war.begin(1, 0)
+    s.food = [900, 900]
+    s.gold = [900, 900]
+    // Good ground beside the town, but nobody there to do it. Then a soldier, who cannot.
+    assert !war.build(mut s, war.BARRACKS, at(5, 10))
+    let assert .Some(y) = war.unit_on(s, at(5, 9))
+    assert war.march(mut s, y, at(5, 10))
+    assert !war.build(mut s, war.BARRACKS, at(5, 10))
+    let assert .Some(v) = war.unit_on(s, at(6, 10))
+    assert war.march(mut s, v, at(4, 10))
+    assert war.build(mut s, war.BARRACKS, at(4, 10))
+    // One building a turn each.
+    assert s.u_done[v] == 1
+    assert !war.build(mut s, war.HOUSE, at(4, 10))
 }
 
 test "castles stand apart from the town" {
@@ -137,6 +153,26 @@ test "you cannot train past your room" {
     war.end_turn(mut s)
     assert !war.train(mut s, b, war.VILLAGER)
     assert !war.train(mut s, b, war.KNIGHT)
+}
+
+test "a new recruit waits a turn" {
+    for side in 0..2 {
+        let s = war.begin(1, 0)
+        s.food = [900, 900]
+        s.gold = [900, 900]
+        if side == 1 { war.end_turn(mut s) }
+        let home = if side == 0 { at(4, 11) } else { at(5, 1) }
+        let assert .Some(b) = war.building_on(s, home)
+        assert war.train(mut s, b, war.VILLAGER)
+        let assert .Some(i) = war.unit_on(s, home)
+        war.reach(mut s, i)
+        for spot in 0..s.w * s.h { assert !war.march(mut s, i, spot) }
+        assert !war.rest(mut s, i)
+        war.end_turn(mut s)
+        assert !war.rest(mut s, i)
+        war.end_turn(mut s)
+        assert war.rest(mut s, i)
+    }
 }
 
 test "losing the commander loses the battle" {

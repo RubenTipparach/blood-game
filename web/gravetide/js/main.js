@@ -9,7 +9,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const NODES = [[62, 160], [112, 152], [150, 118], [206, 140], [226, 84], [152, 56]];
 const FACES = ['', 'ysolde', 'corin', 'maud', 'drusk', 'varr'];
-const TOWN = [WORKS.house, WORKS.barracks, WORKS.range, WORKS.stable, WORKS.smithy];
+const RAISES = [WORKS.house, WORKS.barracks, WORKS.mill, WORKS.farm, WORKS.mine, WORKS.range, WORKS.stable, WORKS.smithy, WORKS.castle];
 const FIGHTERS = [2, 3, 4, 5, 6, 7];
 
 let war, s, field, duel, art, large;
@@ -83,7 +83,7 @@ const mine = (i) => i >= 0 && s.u_side[i] === 0;
 // ── the state of play ───────────────────────────────────────────────────────
 
 let mode = 'title';          // title, talk, idle, move, act, confirm, town, place, busy
-let unit = -1, before = null, plan = null, blows = new Map(), placing = 0, home = -1, hurry = false;
+let unit = -1, before = null, plan = null, blows = new Map(), placing = 0, hurry = false;
 
 function setMode(m) { mode = m; $('game').dataset.mode = m; }
 
@@ -214,7 +214,7 @@ const idleWorks = () => Array.from({ length: 48 }, (_, i) => i).filter((b) => s.
 
 function rest() {
   setMode('idle');
-  unit = -1; plan = null; home = -1; before = null; placing = 0;
+  unit = -1; plan = null; before = null; placing = 0;
   field.select(-1);
   field.mark([]);
   strip();
@@ -269,10 +269,28 @@ function select(u) {
   const go = spots().filter((i) => war.canStop(u, i));
   blows = findBlows(u);
   field.mark([...go.map((i) => [i, 'go']), ...[...blows.keys()].map((i) => [i, 'strike'])]);
-  dock(say(blows.size ? 'Tap a blue tile to move, or a red enemy to attack.' : 'Tap a blue tile to move.'), button('Stay here', () => moveTo(s.u_spot[u])), button('Cancel', () => { sound.play('back'); rest(); }, 'plain'));
+  dock(say(blows.size ? 'Tap a blue tile to move, or a red enemy to attack.' : 'Tap a blue tile to move.'),
+    s.u_kind[u] === UNIT.villager ? button('Build', plans, 'main') : null,
+    button('Stay here', () => moveTo(s.u_spot[u])), leave());
 }
 
-async function moveTo(spot) {
+/** Whatever the chosen villager could raise on ground it can reach this turn. */
+function plans() {
+  sound.play('tap');
+  const cards = RAISES.filter((k) => sites(k).length).map((k) => worksCard(k, () => place(k)));
+  dock(say(cards.length ? 'What should the villager build?' : 'Nothing can be built within reach. Move closer to the town, wheat or gold.'),
+    cards.length ? el('div', { className: 'cards' }, cards) : null, button('Back', () => { sound.play('back'); select(unit); }, 'plain'), leave());
+}
+
+/** Let go of the unit. If it has only walked, it goes back to where it was, with its turn unspent. */
+function release() {
+  sound.play('back');
+  if (before) { war.restore(before); field.sync(); }
+  rest();
+}
+const leave = () => button('Cancel', release, 'plain');
+
+async function moveTo(spot, then = act) {
   const u = unit;
   setMode('busy');
   dock();
@@ -285,8 +303,7 @@ async function moveTo(spot) {
   sound.play('step');
   await field.walk(u, path, path.length > 6 ? 10 : 7);
   field.sync();
-  if (plan) return;
-  act();
+  if (!plan) then();
 }
 
 function act() {
@@ -296,12 +313,13 @@ function act() {
   field.select(spot);
   blows = findBlows(u, true);
   field.mark([...blows.keys()].map((i) => [i, 'strike']));
-  const cards = s.u_kind[u] === UNIT.villager ? [WORKS.mill, WORKS.mine, WORKS.castle].filter((k) => war.fits(k, spot)).map((k) => worksCard(k, () => raise(k, spot))) : [];
+  const cards = s.u_kind[u] === UNIT.villager ? RAISES.filter((k) => war.fits(k, spot)).map((k) => worksCard(k, () => raise(k, spot))) : [];
   dock(
     blows.size ? say('Tap a red enemy to attack.') : null,
     cards.length ? el('div', { className: 'cards' }, cards) : null,
     button('Wait', () => { sound.play('tap'); war.rest(u); rest(); }, blows.size || cards.length ? '' : 'main'),
     button('Undo move', undo, 'plain'),
+    leave(),
   );
 }
 
@@ -311,6 +329,7 @@ function undo() {
   war.restore(before);
   field.sync();
   plan = null;
+  before = null;
   select(u);
 }
 
@@ -322,7 +341,7 @@ function aim(to) {
   field.select(to);
   field.mark([[plan.from, 'go'], [to, 'strike']]);
   field.focus(to);
-  dock(button('Attack', strike, 'hot'), button('Back', () => { sound.play('back'); const p = plan; plan = null; if (p.moved) act(); else select(unit); }, 'plain'));
+  dock(button('Attack', strike, 'hot'), button('Back', () => { sound.play('back'); cancel(); }, 'plain'), leave());
 }
 
 async function strike() {
@@ -397,7 +416,6 @@ function openWorks(b) {
   sound.play('tap');
   setMode('town');
   unit = -1;
-  home = b;
   const kind = s.b_kind[b], spot = s.b_spot[b];
   showWorks(b);
   field.select(spot);
@@ -405,9 +423,8 @@ function openWorks(b) {
   const blocked = war.unitOn(spot) >= 0, full = war.headcount(0) >= war.room(0);
   const train = [1, 2, 3, 4, 5, 6, 7].filter((k) => war.trains(kind, k)).map((k) => card(pic(`${field.looks(k, 0, 0)}_idle`, 1, true), LEARN.units[k][0], war.units[k], LEARN.units[k][2], () => recruit(b, k),
     s.b_done[b] || blocked || full || !canPay(war.units[k])));
-  const build = (kind === WORKS.centre ? TOWN : kind === WORKS.mill ? [WORKS.farm] : []).map((k) => worksCard(k, () => place(k)));
-  const why = !train.length ? '' : s.b_done[b] ? 'Busy until next turn.' : blocked ? 'Move the unit standing here to train another.' : full ? 'No room. Build a house for more units.' : '';
-  dock(why ? say(why) : null, train.length + build.length ? el('div', { className: 'cards' }, train, build) : null,
+  const why = !train.length ? '' : s.b_done[b] ? (blocked && s.u_done[war.unitOn(spot)] ? `The ${about(war.unitOn(spot))[0].toLowerCase()} here can act next turn.` : 'Busy until next turn.') : blocked ? 'Move the unit standing here to train another.' : full ? 'No room. Build a house for more units.' : '';
+  dock(why ? say(why) : null, train.length ? el('div', { className: 'cards' }, train) : null,
     war.unitOn(spot) >= 0 && !s.u_done[war.unitOn(spot)] ? button('Unit here', () => select(war.unitOn(spot))) : null, button('Close', () => { sound.play('back'); rest(); }, 'plain'));
 }
 
@@ -416,27 +433,30 @@ function recruit(b, k) {
   sound.play('train');
   field.sync();
   field.burst(s.b_spot[b], ['#a4d6fb', '#fff6dc'].map(rgb), 14);
+  float(s.b_spot[b], 'Ready next turn', '#e8dfc6');
   strip();
   openWorks(b);
 }
 
+/** Where the chosen villager could raise the building this turn. */
+const sites = (k) => { war.reach(unit); return spots().filter((i) => war.canStop(unit, i) && war.fits(k, i)); };
+
 function place(k) {
   sound.play('tap');
   placing = k;
-  const where = spots().filter((i) => war.fits(k, i));
+  const where = sites(k);
   setMode('place');
-  field.select(-1);
   field.mark(where.map((i) => [i, 'raise']));
-  dock(say(where.length ? `Tap a gold tile for the ${worksName(k).toLowerCase()}.` : `There is no open ground left for a ${worksName(k).toLowerCase()}.`), button('Cancel', () => { sound.play('back'); openWorks(home); }, 'plain'));
+  dock(say(`Tap a gold tile. The villager will walk there and build the ${worksName(k).toLowerCase()}.`), button('Back', () => { sound.play('back'); cancel(); }, 'plain'), leave());
 }
 
-function raise(k, spot) {
-  if (!war.build(k, spot)) { sound.play('no'); return; }
+async function raise(k, spot) {
+  if (spot !== s.u_spot[unit]) return moveTo(spot, () => raise(k, spot));
+  if (!war.build(k, spot)) { sound.play('no'); if (before) act(); else select(unit); return; }
   sound.play('build');
   field.sync();
   field.burst(spot, ['#d9b672', '#bf8b4a', '#f3e6c4'].map(rgb), 26);
-  strip();
-  if (home >= 0 && s.b_kind[home]) openWorks(home); else rest();
+  rest();
 }
 
 // ── taps ────────────────────────────────────────────────────────────────────
@@ -449,13 +469,15 @@ function tap(px, py) {
   if (mode === 'move' || mode === 'act') {
     const target = [body, tile].find((i) => blows.has(i));
     if (target !== undefined) return aim(target);
-    if (mode === 'act') return;
-    if (tile >= 0) war.reach(unit);
+    if (mode === 'act') return release();
+    war.reach(unit);
+    // Tapping the unit again lets go of it, unless the tap meant the open tile behind it.
+    if (tile === s.u_spot[unit] || (body === s.u_spot[unit] && !(tile >= 0 && war.canStop(unit, tile)))) return release();
     if (tile >= 0 && war.canStop(unit, tile) && (body < 0 || body === s.u_spot[unit] || !mine(war.unitOn(body)) || body !== tile)) return moveTo(tile);
   }
-  if (mode === 'confirm') { if (body === plan.to || tile === plan.to) strike(); return; }
+  if (mode === 'confirm') { if (body === plan.to || tile === plan.to) strike(); else release(); return; }
   if (mode === 'place') {
-    if (tile >= 0 && war.fits(placing, tile)) raise(placing, tile); else sound.play('no');
+    if (sites(placing).includes(tile)) raise(placing, tile); else release();
     return;
   }
   if (!['idle', 'move', 'town'].includes(mode)) return;
@@ -463,7 +485,6 @@ function tap(px, py) {
   if (spot < 0) { rest(); return; }
   const u = war.unitOn(spot), b = war.buildingOn(spot);
   if (u >= 0 && !(mine(u) && s.u_done[u] && b >= 0)) {
-    if (u === unit && mode === 'move') return moveTo(spot);
     rest();
     return select(u);
   }
@@ -513,7 +534,7 @@ function pointers(canvas) {
 
 function cancel() {
   if (mode === 'confirm') { const p = plan; plan = null; if (p.moved) act(); else select(unit); } else if (mode === 'act') undo();
-  else if (mode === 'place') openWorks(home);
+  else if (mode === 'place') select(unit);
   else if (mode === 'move' || mode === 'town' || mode === 'idle') rest();
 }
 
@@ -580,15 +601,16 @@ async function theirTurn() {
     if (!war.think()) break;
     const o = { did: s.ai_did, unit: s.ai_unit, from: s.ai_from, to: s.ai_to, target: s.ai_target, edge: s.f_edge, backEdge: s.f_back_edge };
     const now = war.save();
-    if (o.did !== 1) { field.sync(); await field.focus(o.to); sound.play(o.did === 2 ? 'build' : 'train'); await wait(hurry ? 40 : 260); continue; }
-    if (o.from === o.to && o.target < 0 && s.building_at[o.to] === was[now.length - 224 * 3 + o.to]) continue;
+    if (o.did !== 1) { field.sync(); await field.focus(o.to); sound.play('train'); await wait(hurry ? 40 : 260); continue; }
+    const built = s.building_at[o.to] !== was[now.length - 224 * 3 + o.to];
+    if (o.from === o.to && o.target < 0 && !built) continue;
     // Walk it from where it was, then act out what it did.
     war.restore(was);
     await field.focus(o.from);
     war.reach(o.unit);
     const path = war.path(o.to);
     if (path.length > 1) { if (!hurry) sound.play('step'); await field.walk(o.unit, path, hurry ? 24 : 8); }
-    if (o.target >= 0) { await field.focus(o.target); await fight(o.unit, o.target, () => war.restore(now), o); } else { war.restore(now); field.sync(); }
+    if (o.target >= 0) { await field.focus(o.target); await fight(o.unit, o.target, () => war.restore(now), o); } else { war.restore(now); field.sync(); if (built) { await field.focus(o.to); sound.play('build'); field.burst(o.to, ['#1f282b', '#55685f', '#8fe088'].map(rgb), 22); await wait(hurry ? 40 : 260); } }
     if (await over()) return;
   }
   war.endTurn();

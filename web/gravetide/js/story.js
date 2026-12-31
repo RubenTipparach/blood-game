@@ -29,7 +29,7 @@ export const MISSIONS = [
     before: [
       ['tam', 'You\'re the marshal? Thank the lamps. They\'ve put up an idol across the water, and the wheat has started leaning toward it.'],
       ['ysolde', 'Is it still wheat?'],
-      ['tam', 'For now. Send my villager into it and raise a mill. Farms go right around the mill. There\'s gold across the way for a mine, and the town centre will build whatever you like next to it.'],
+      ['tam', 'For now. My villager will build whatever you ask. A mill in the wheat, farms right around it, a mine on the gold across the way, and the rest beside the town. The town centre can train you more hands.'],
       ['corin', 'Corin of Ashby, my lady. I have a horse, a lance, and no home to go back to.'],
       ['ysolde', 'Keep him away from spears, Corin. The horse, I mean. You I hardly know.'],
     ],
@@ -121,7 +121,7 @@ export const MISSIONS = [
 /** Name, plural, and what it does. */
 export const LEARN = {
   units: {
-    1: ['Villager', 'villagers', 'Raises mills, mines and castles, and repairs a building by standing in it'],
+    1: ['Villager', 'villagers', 'The only one who can build. Also repairs a building by standing in it'],
     2: ['Spearman', 'spearmen', 'Double damage to anything on a horse'],
     3: ['Swordsman', 'swordsmen', 'Cuts down spears'],
     4: ['Archer', 'archers', 'Shoots two tiles, three from a hill, and cannot fight up close'],
@@ -131,7 +131,7 @@ export const LEARN = {
   },
   /** Theirs fight by the same rules as the unit each one used to be. */
   horde: {
-    1: ['Thrall', 'thralls', 'Labours for the fane. Barely fights'],
+    1: ['Thrall', 'thralls', 'Raises everything the cult builds. Barely fights, so kill it first'],
     2: ['Drowned spear', 'drowned spears', 'Fights as a spearman. Double damage to anything on a horse'],
     3: ['Zealot', 'zealots', 'Fights as a swordsman. Cuts down spears'],
     4: ['Bone archer', 'bone archers', 'Shoots two tiles, three from a hill. Helpless up close'],
@@ -140,7 +140,7 @@ export const LEARN = {
     7: ['Shoggoth', 'shoggoths', 'Fights as a ram. Slow, and eats walls'],
   },
   works: {
-    1: ['Town centre', 'Trains villagers. The town grows out from it'],
+    1: ['Town centre', 'Trains villagers, who build the town out from it'],
     2: ['House', 'Room for 4 more units'],
     3: ['Barracks', 'Trains spearmen and swordsmen'],
     4: ['Archery range', 'Trains archers'],

@@ -3,8 +3,7 @@
 namespace steward
 
 const UNIT: i32 = 1
-const BUILT: i32 = 2
-const TRAINED: i32 = 3
+const TRAINED: i32 = 2
 
 fn worth(s: war.State, spot: i32) -> i32 {
     if war.unit_on(s, spot) is .Some(j) {
@@ -88,15 +87,6 @@ fn destination(mut s: war.State, i: u64) -> i32 {
     for spot in 0..s.w * s.h {
         let c = s.cost[spot.to_u64()]
         if c >= war.NO_WAY { continue }
-        if s.u_kind[i] == war.VILLAGER {
-            let kind = if war.ground(s, spot) == 'w' { war.MILL } else { war.MINE }
-            if !war.fits(s, kind, s.side, spot) { continue }
-            // Two villagers should not walk to the same field.
-            if s.unit_at[spot.to_u64()] != 0 && spot != s.u_spot[i] { continue }
-            if kind == war.MILL && war.has(s, s.side, war.MILL) { c += 14 }
-            if c < least { least = c; best = spot }
-            continue
-        }
         if !is_enemy(s, i, spot) { continue }
         let pull: i32 = if war.building_on(s, spot).is_some() {
             if s.u_kind[i] == war.RAM { 0 } else { 12 }
@@ -106,6 +96,45 @@ fn destination(mut s: war.State, i: u64) -> i32 {
             pull -= (war.edge(s.u_kind[i], s.u_kind[j]) - 100) / 10
         }
         if c + pull < least { least = c + pull; best = spot }
+    }
+    best
+}
+
+/// How much the side would like one more of a building. 0 is not at all.
+fn need(s: war.State, kind: i32) -> i32 {
+    let me = s.side
+    let one = !war.has(s, me, kind)
+    match kind {
+        war.HOUSE => if war.headcount(s, me) + 1 >= war.room_for(s, me) && war.room_for(s, me) < 20 { 100 } else { 0 },
+        war.BARRACKS => if one { 86 } else { 0 },
+        war.STABLE => if one { 70 } else { 0 },
+        war.RANGE => if one { 64 } else { 0 },
+        war.SMITHY => if one && s.gold[me.to_u64()] > 170 { 50 } else { 0 },
+        war.MILL => if one { 92 } else { 40 },
+        war.MINE => 80,
+        war.FARM => if works(s, me, war.FARM) < 3 { 76 } else { 0 },
+        _ => 0,
+    }
+}
+
+/// What a villager should raise next, and where: (kind, spot), or a spot of -1 for nothing.
+fn project(mut s: war.State, i: u64) -> (i32, i32) {
+    war.spread(mut s, i, war.NO_WAY - 1, true)
+    let best = (0i32, -1i32)
+    let most = -war.NO_WAY
+    for kind: i32 in war.HOUSE..war.MINE + 1 {
+        let want = need(s, kind)
+        if want == 0 { continue }
+        // Something it can pay for now comes before something better later.
+        if !war.affords(s, war.WORKS[kind.to_u64()].food, war.WORKS[kind.to_u64()].gold) { want -= 200 }
+        for spot in 0..s.w * s.h {
+            let c = s.cost[spot.to_u64()]
+            if c >= war.NO_WAY || want - c * 2 <= most || !war.fits(s, kind, s.side, spot) { continue }
+            // Two villagers should not walk to the same site.
+            if s.unit_at[spot.to_u64()] != 0 && spot != s.u_spot[i] { continue }
+            most = want - c * 2
+            best = (kind, spot)
+        }
     }
     best
 }
@@ -152,20 +181,20 @@ fn shelter(mut s: war.State, i: u64) {
 
 fn command(mut s: war.State, i: u64) {
     let from = s.u_spot[i]
+    if s.u_kind[i] == war.VILLAGER {
+        let (kind, site) = project(mut s, i)
+        advance(mut s, i, site)
+        let to = s.u_spot[i]
+        if to != site || !war.build(mut s, kind, to) { war.rest(mut s, i) }
+        note(mut s, UNIT, i.to_i32(), from, to, -1)
+        return
+    }
     if s.u_guard[i] != 0 && !provoked(s, i) {
         war.rest(mut s, i)
         note(mut s, UNIT, i.to_i32(), from, from, -1)
         return
     }
     s.u_guard[i] = 0
-    if s.u_kind[i] == war.VILLAGER {
-        advance(mut s, i, destination(mut s, i))
-        let to = s.u_spot[i]
-        let kind = if war.ground(s, to) == 'w' { war.MILL } else { war.MINE }
-        if !war.build(mut s, kind, to) { war.rest(mut s, i) }
-        note(mut s, UNIT, i.to_i32(), from, to, -1)
-        return
-    }
     let (score, at, target) = best_blow(mut s, i)
     if target >= 0 && score > (if s.side == 0 { 10 } else { 0 }) {
         if at != from { war.march(mut s, i, at) }
@@ -195,12 +224,8 @@ fn works(s: war.State, side: i32, kind: i32) -> i32 {
 fn wish(s: war.State, kind: i32) -> i32 {
     let them = 1 - s.side
     if kind == war.VILLAGER {
-        let open: i32 = 0
-        for spot in 0..s.w * s.h {
-            if war.fits(s, war.MILL, s.side, spot) || war.fits(s, war.MINE, s.side, spot) { open += 1 }
-        }
-        let have = count(s, s.side, war.VILLAGER)
-        return if have < 2 && open > have { 90 } else { 0 }
+        // Nothing gets built without them.
+        return if count(s, s.side, war.VILLAGER) < 2 { 90 } else { 0 }
     }
     if kind == war.RAM {
         return if war.has(s, them, war.CASTLE) && count(s, s.side, war.RAM) < 2 { 70 } else { 0 }
@@ -214,23 +239,9 @@ fn wish(s: war.State, kind: i32) -> i32 {
     score - count(s, s.side, kind) * 7
 }
 
-/// Order one building or one unit. False when nothing is worth it.
+/// Train one unit. False when nothing is worth it.
 fn govern(mut s: war.State) -> bool {
     let me = s.side
-    if war.has(s, me, war.CENTRE) {
-        let order: i32 = 0
-        if war.headcount(s, me) + 1 >= war.room_for(s, me) && war.room_for(s, me) < 20 { order = war.HOUSE }
-        else if war.has(s, me, war.MILL) && works(s, me, war.FARM) < 3 { order = war.FARM }
-        else if !war.has(s, me, war.BARRACKS) { order = war.BARRACKS }
-        else if !war.has(s, me, war.STABLE) { order = war.STABLE }
-        else if !war.has(s, me, war.RANGE) { order = war.RANGE }
-        else if s.gold[me.to_u64()] > 170 && !war.has(s, me, war.SMITHY) { order = war.SMITHY }
-        if order != 0 {
-            for spot in 0..s.w * s.h {
-                if war.build(mut s, order, spot) { note(mut s, BUILT, -1, spot, spot, order); return true }
-            }
-        }
-    }
     let best: i32 = 0
     let at: u64 = 0
     let kind: i32 = 0

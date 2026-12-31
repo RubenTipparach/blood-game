@@ -25,9 +25,12 @@ arrows or WASD look, N next unit, E end turn, Esc back.
 | Horseman, knight | everyone on foot except spearmen | spearmen |
 | Ram | buildings | everyone |
 
-The town centre trains villagers, and houses, barracks, ranges, stables and smithies attach to the
-town. A villager raises a mill on wheat, a mine on gold, or a castle anywhere away from the town.
-Farms attach to mills. The horde follows the same rules under other names.
+Only villagers build. The town centre trains them; select one, press Build and choose a site, and it walks to
+the site and raises it. Houses, barracks, ranges, stables and smithies attach to the town, farms to
+mills. Mills go on wheat, mines on gold, and castles anywhere away from the town. The horde follows
+the same rules under other names. New buildings and new units are ready on the next turn.
+
+Cancel, or a tap on the unit or on empty ground, lets go of a unit and puts it back where it started.
 
 ## Playing Evensong
 
