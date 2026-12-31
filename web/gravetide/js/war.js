@@ -1,10 +1,10 @@
 // The rules, as a WebAssembly module, and a view of the battle it keeps in memory.
 
-const SPOTS = 224, SLOTS = 48;
+const SPOTS = 576, SLOTS = 48;
 
 // `war.State` in src/war.blood, field for field: every field is 32 bits wide.
 const FIELDS = [
-  'mission', 'turn', 'side', 'result', 'w', 'h', 'goal', 'arg', 'gentle', 'leash', ['food', 2], ['gold', 2], 'towns',
+  'mission', 'turn', 'side', 'result', 'w', 'h', 'goal', 'arg', 'gentle', 'leash', 'seed', ['food', 2], ['gold', 2], 'towns',
   'hit', 'back', 'killed', 'fell', 'level_up', 'f_hit', 'f_back', 'f_edge', 'f_back_edge',
   'ai_did', 'ai_unit', 'ai_from', 'ai_to', 'ai_target', 'shots', ['shot_from', 16], ['shot_to', 16], ['shot_hit', 16],
   ...['kind', 'side', 'spot', 'hp', 'max', 'level', 'xp', 'hero', 'moved', 'done', 'guard'].map((f) => [`u_${f}`, SLOTS]),
@@ -15,7 +15,7 @@ const FIELDS = [
 export const NO_WAY = 9999;
 export const GOAL = { rout: 1, raze: 2, hold: 3, slay: 4 };
 export const UNIT = { villager: 1, spearman: 2, swordsman: 3, archer: 4, horseman: 5, knight: 6, ram: 7 };
-export const WORKS = { centre: 1, house: 2, barracks: 3, range: 4, stable: 5, smithy: 6, mill: 7, farm: 8, mine: 9, castle: 10 };
+export const WORKS = { centre: 1, house: 2, barracks: 3, range: 4, stable: 5, smithy: 6, mill: 7, farm: 8, mine: 9, castle: 10, market: 11 };
 export const MISSIONS = 6;
 
 export async function loadWar(url) {
@@ -47,16 +47,22 @@ export async function loadWar(url) {
     s,
     words,
     units: table(e.war_unit, 8, ['hp', 'atk', 'def', 'move', 'reach', 'food', 'gold']),
-    works: table(e.war_works, 11, ['hp', 'food', 'gold', 'givesFood', 'givesGold', 'room', 'arrows']),
+    works: table(e.war_works, 12, ['hp', 'food', 'gold', 'givesFood', 'givesGold', 'room', 'arrows']),
     save: () => view().slice(),
     restore: (saved) => view().set(saved),
-    begin: (mission, levels) => e.war_begin(at, mission, levels),
+    begin: (mission, levels, seed) => e.war_begin(at, mission, levels, seed),
     reach: (unit) => e.war_reach(at, unit),
     march: (unit, spot) => !!e.war_order(at, 1, unit, spot),
     attack: (unit, spot) => !!e.war_order(at, 2, unit, spot),
     rest: (unit) => !!e.war_order(at, 3, unit, 0),
     build: (kind, spot) => !!e.war_order(at, 4, kind, spot),
     train: (building, kind) => !!e.war_order(at, 5, building, kind),
+    /** The unit kind on offer at a market this turn, or 0, and what it would cost. */
+    offer: (building) => e.war_ask(at, 5, building),
+    hirePrice: (cost) => e.war_ask(at, 8, cost),
+    hire: (building) => !!e.war_order(at, 6, building, 0),
+    trade: (foodForGold) => !!e.war_order(at, 7, foodForGold ? 1 : 0, 0),
+    terms: { sell: e.war_ask(at, 6, 0), buy: e.war_ask(at, 7, 0) },
     forecast: (unit, from, to) => !!e.war_forecast(at, unit, from, to),
     fits: (kind, spot) => !!e.war_fits(at, kind, spot),
     trains: (works, kind) => !!e.war_trains(works, kind),

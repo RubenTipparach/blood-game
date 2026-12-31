@@ -38,7 +38,7 @@ fn exposure(s: war.State, i: u64, spot: i32) -> i32 {
     let n: i32 = 0
     for j in 0..war.UNITS {
         if s.u_kind[j] == 0 || s.u_side[j] == s.u_side[i] || s.u_kind[j] == war.VILLAGER { continue }
-        if war.distance(s, s.u_spot[j], spot) <= war.KINDS[s.u_kind[j].to_u64()].move_ / 2 { n += 1 }
+        if war.distance(s, s.u_spot[j], spot) <= war.KINDS[s.u_kind[j].to_u64()].move_ / 2 + war.KINDS[s.u_kind[j].to_u64()].reach { n += 1 }
     }
     n
 }

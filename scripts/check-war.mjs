@@ -12,7 +12,7 @@ const wins = [...tests.split('WINS: ')[1].split('\n')[0].split('= ')[1].matchAll
 const war = await loadWar('war.wasm'), { s } = war;
 assert.equal(wins.length, MISSIONS);
 wins.forEach(([leash, turn], mission) => {
-  war.begin(mission, 0);
+  war.begin(mission, 0, 0);
   assert.equal(s.leash, 5);
   // The bot's boldness is not something the page sets, so reach into the state for it.
   const state = war.save();

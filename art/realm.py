@@ -386,6 +386,35 @@ def archery(t, f):
     return a
 
 
+def market(t, f):
+    """A stall under a striped awning, open late."""
+    a = Art(66, 56)
+    a.rect(10, 26, 46, 27, WOOD[0])                          # the dark under the awning
+    for x in (8, 32, 55):
+        a.rect(x, 14, 3, 39, WOOD[2]); a.rect(x, 14, 1, 39, WOOD[3])
+    for k, (x, y) in enumerate(((15, 32), (22, 31), (40, 31), (48, 32))):    # hung goods
+        a.rect(x, 26, 1, y - 26, WOOD[1])
+        a.limb(x, y, x, y + 4, 1.8, 2.4, LEATHER if k % 2 else HORSE['bay'])
+    wall(a, 6, 41, 54, 12, WOOD, True)
+    for x, c in ((10, STRAW), (15, STRAW), (20, STRAW), (39, GOLDEN[:1] + GOLDEN), (43, GOLDEN[:1] + GOLDEN), (41, GOLDEN[:1] + GOLDEN), (50, LEAF), (55, LEAF)):
+        a.ball(x, 40 - (x == 41) * 3, 2.8, 2.2, c)
+    a.limb(28, 39, 28, 35, 2.6, 1.6, five(soldiers.RUST)); a.limb(33, 39, 33, 36, 2.2, 1.4, STONE)
+    cream = PLASTER
+    for i in range(10):                                      # awning, stripe by stripe
+        c = t['cloth'] if i % 2 == 0 else cream
+        for y in range(12, 28):
+            lean = (y - 12) / 16
+            x0, x1 = 33 + (i - 5) * (5.2 + lean * 1.3), 33 + (i - 4) * (5.2 + lean * 1.3)
+            hem = 27 if abs((x0 + x1) / 2 - 33) > 60 else 28
+            a.rect(round(x0), y, max(1, round(x1) - round(x0)), 1, c[4 if y < 14 else 3 if y < 20 else 2 if y < 25 else 1])
+        x = 33 + (i - 4.5) * 6.5
+        a.ball(x, 28, 3.2, 2.6, c)
+    a.ball(33, 33, 2.4, 3, FIRE); a.rect(32, 28, 2, 2, WOOD[1])   # lamp
+    flag(a, 58, 1, t, f, 14)
+    a.outline(INK)
+    return a
+
+
 def stable(t, f):
     a = Art(56, 56)
     wall(a, 6, 32, 44, 21, WOOD, True)
@@ -663,7 +692,7 @@ def spire(t, f):
 
 
 BUILDINGS = [('centre', centre, fane, 4), ('house', house, hut, 1), ('barracks', barracks, pool, 4), ('range', archery, ossuary, 1), ('stable', stable, pens, 1),
-             ('smithy', smithy, altar, 4), ('mill', mill, bonemill, 8), ('mine', mine, pit, 4), ('castle', castle, spire, 4)]
+             ('smithy', smithy, altar, 4), ('mill', mill, bonemill, 8), ('mine', mine, pit, 4), ('castle', castle, spire, 4), ('market', market, None, 4)]
 
 
 # ── the battle screen ───────────────────────────────────────────────────────
@@ -882,6 +911,8 @@ def add(atlas):
     atlas.add('crop', crop(), 16, 15)
     for name, ours, their, n in BUILDINGS:
         for c, draw in (('b', ours), ('r', their)):
+            if not draw:
+                continue
             fr = [draw(TEAM[c], f) for f in range(n)]
             atlas.add(f'{name}_{c}', fr, fr[0].w // 2, fr[0].h - 3)
     for kind in ('food', 'gold', 'people', 'attack', 'defence', 'move', 'heart', 'turn', 'build'):

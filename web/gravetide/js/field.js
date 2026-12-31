@@ -199,7 +199,7 @@ export function makeField(canvas, art) {
   const teams = ['b', 'r'];
   const heroes = [null, 'ysolde', 'corin', 'maud', 'drusk', 'varr'];
   const kinds = [null, 'villager', 'spearman', 'swordsman', 'archer', 'horseman', 'knight', 'ram'];
-  const works = [null, 'centre', 'house', 'barracks', 'range', 'stable', 'smithy', 'mill', 'farm', 'mine', 'castle'];
+  const works = [null, 'centre', 'house', 'barracks', 'range', 'stable', 'smithy', 'mill', 'farm', 'mine', 'castle', 'market'];
   const looks = (kind, side, hero) => heroes[hero] ?? `${kinds[kind]}_${teams[side]}`;
 
   // Whatever would hide someone standing behind it turns to glass.

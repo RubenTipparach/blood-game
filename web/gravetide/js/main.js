@@ -9,7 +9,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const NODES = [[62, 160], [112, 152], [150, 118], [206, 140], [226, 84], [152, 56]];
 const FACES = ['', 'ysolde', 'corin', 'maud', 'drusk', 'varr'];
-const RAISES = [WORKS.house, WORKS.barracks, WORKS.mill, WORKS.farm, WORKS.mine, WORKS.range, WORKS.stable, WORKS.smithy, WORKS.castle];
+const RAISES = [WORKS.house, WORKS.barracks, WORKS.mill, WORKS.farm, WORKS.mine, WORKS.range, WORKS.stable, WORKS.smithy, WORKS.market, WORKS.castle];
 const FIGHTERS = [2, 3, 4, 5, 6, 7];
 
 let war, s, field, duel, art, large;
@@ -412,8 +412,8 @@ function worksCard(k, go, off = false) {
   return card(k === WORKS.farm ? pic('crop', 1.3) : pic(`${field.works[k]}_b`, k === WORKS.castle ? 0.52 : 0.72, true), worksName(k), war.works[k], LEARN.works[k][1], go, off || !canPay(war.works[k]));
 }
 
-function openWorks(b) {
-  sound.play('tap');
+function openWorks(b, quiet = false) {
+  if (!quiet) sound.play('tap');
   setMode('town');
   unit = -1;
   const kind = s.b_kind[b], spot = s.b_spot[b];
@@ -423,13 +423,25 @@ function openWorks(b) {
   const blocked = war.unitOn(spot) >= 0, full = war.headcount(0) >= war.room(0);
   const train = [1, 2, 3, 4, 5, 6, 7].filter((k) => war.trains(kind, k)).map((k) => card(pic(`${field.looks(k, 0, 0)}_idle`, 1, true), LEARN.units[k][0], war.units[k], LEARN.units[k][2], () => recruit(b, k),
     s.b_done[b] || blocked || full || !canPay(war.units[k])));
-  const why = !train.length ? '' : s.b_done[b] ? (blocked && s.u_done[war.unitOn(spot)] ? `The ${about(war.unitOn(spot))[0].toLowerCase()} here can act next turn.` : 'Busy until next turn.') : blocked ? 'Move the unit standing here to train another.' : full ? 'No room. Build a house for more units.' : '';
+  if (kind === WORKS.market) train.push(...stall(b, blocked || full));
+  const why = !train.length ? '' : s.b_done[b] === 2 ? 'Opens next turn.' : s.b_done[b] ? (blocked && s.u_done[war.unitOn(spot)] ? `The ${about(war.unitOn(spot))[0].toLowerCase()} here can act next turn.` : 'Busy until next turn.') : blocked ? `Move the unit standing here to ${kind === WORKS.market ? 'hire' : 'train another'}.` : full ? 'No room. Build a house for more units.' : '';
   dock(why ? say(why) : null, train.length ? el('div', { className: 'cards' }, train) : null,
     war.unitOn(spot) >= 0 && !s.u_done[war.unitOn(spot)] ? button('Unit here', () => select(war.unitOn(spot))) : null, button('Close', () => { sound.play('back'); rest(); }, 'plain'));
 }
 
+/** A market's cards: this turn's mercenary, and a trade each way. */
+function stall(b, stuck) {
+  const k = war.offer(b), { sell, buy } = war.terms, shut = s.b_done[b] === 2;
+  const swap = (what, cost, foodForGold) => card(el('span', { className: 'swap' }, icon(what, 2)), `Buy ${buy} ${what}`, cost, `${sell} ${foodForGold ? 'food' : 'gold'} for ${buy} ${what}`,
+    () => { if (!war.trade(foodForGold)) { sound.play('no'); return; } sound.play('coin'); strip(); openWorks(b, true); }, shut || !canPay(cost));
+  const price_ = k ? { food: war.hirePrice(war.units[k].food), gold: war.hirePrice(war.units[k].gold) } : null;
+  return [k ? card(pic(`${field.looks(k, 0, 0)}_idle`, 1, true), `Hire ${LEARN.units[k][0].toLowerCase()}`, price_, `${LEARN.units[k][2]}. Someone else comes by next turn`, () => recruit(b, 0), stuck || !canPay(price_)) : null,
+    swap('gold', { food: sell, gold: 0 }, true), swap('food', { food: 0, gold: sell }, false)].filter(Boolean);
+}
+
+/** Train a unit of kind `k`, or with 0 hire the mercenary on offer. */
 function recruit(b, k) {
-  if (!war.train(b, k)) { sound.play('no'); return; }
+  if (!(k ? war.train(b, k) : war.hire(b))) { sound.play('no'); return; }
   sound.play('train');
   field.sync();
   field.burst(s.b_spot[b], ['#a4d6fb', '#fff6dc'].map(rgb), 14);
@@ -597,12 +609,12 @@ async function theirTurn() {
   if (await over()) return;
 
   for (;;) {
-    const was = war.save();
+    const was = war.save(), sites_ = s.building_at.slice();
     if (!war.think()) break;
     const o = { did: s.ai_did, unit: s.ai_unit, from: s.ai_from, to: s.ai_to, target: s.ai_target, edge: s.f_edge, backEdge: s.f_back_edge };
     const now = war.save();
     if (o.did !== 1) { field.sync(); await field.focus(o.to); sound.play('train'); await wait(hurry ? 40 : 260); continue; }
-    const built = s.building_at[o.to] !== was[now.length - 224 * 3 + o.to];
+    const built = s.building_at[o.to] !== sites_[o.to];
     if (o.from === o.to && o.target < 0 && !built) continue;
     // Walk it from where it was, then act out what it did.
     war.restore(was);
@@ -750,7 +762,7 @@ function enterField() {
 }
 
 async function begin(n, story = true) {
-  war.begin(n, (keep.levels & 0xffffff) + (keep.gentle ? 0x1000000 : 0));
+  war.begin(n, (keep.levels & 0xffffff) + (keep.gentle ? 0x1000000 : 0), Math.floor(Math.random() * 0x1000000));
   enterField();
   if (story) await talk(MISSIONS[n].before);
   setMode('busy');

@@ -1,10 +1,11 @@
 /// The rules of GRAVETIDE: a turn-based war on a grid, with a town behind it.
 ///
-/// Nothing is random, so a forecast is a promise, and the same orders always give the same battle.
+/// Only the mercenaries on offer vary, by the battle's `seed`. No fight is random, so a forecast is
+/// a promise, and the same orders from the same seed always give the same battle.
 /// The page, the tests and the computer player all give orders through the same functions here.
 namespace war
 
-pub const SPOTS: u64 = 224
+pub const SPOTS: u64 = 576
 pub const UNITS: u64 = 48
 pub const BUILDINGS: u64 = 48
 
@@ -26,6 +27,14 @@ pub const MILL: i32 = 7
 pub const FARM: i32 = 8
 pub const MINE: i32 = 9
 pub const CASTLE: i32 = 10
+pub const MARKET: i32 = 11
+
+/// `b_done`: 0 ready, 1 has trained or hired this turn, 2 only just built.
+pub const RAISED: i32 = 2
+
+/// What a market takes, and what it gives for it, whichever way round.
+pub const SELL: i32 = 30
+pub const BUY: i32 = 20
 
 pub const YSOLDE: i32 = 1
 pub const CORIN: i32 = 2
@@ -80,7 +89,7 @@ pub struct Works {
     pub arrows: i32
 }
 
-pub const WORKS: [Works; 11] = [
+pub const WORKS: [Works; 12] = [
     Works { hp: 0, def: 0, food: 0, gold: 0, gives_food: 0, gives_gold: 0, room: 0, arrows: 0 },
     Works { hp: 60, def: 4, food: 0, gold: 0, gives_food: 20, gives_gold: 20, room: 8, arrows: 4 },
     Works { hp: 20, def: 1, food: 20, gold: 20, gives_food: 0, gives_gold: 0, room: 4, arrows: 0 },
@@ -92,6 +101,7 @@ pub const WORKS: [Works; 11] = [
     Works { hp: 12, def: 0, food: 0, gold: 25, gives_food: 10, gives_gold: 0, room: 0, arrows: 0 },
     Works { hp: 24, def: 1, food: 30, gold: 0, gives_food: 0, gives_gold: 25, room: 0, arrows: 0 },
     Works { hp: 80, def: 6, food: 100, gold: 120, gives_food: 0, gives_gold: 0, room: 4, arrows: 7 },
+    Works { hp: 28, def: 1, food: 20, gold: 50, gives_food: 0, gives_gold: 0, room: 0, arrows: 0 },
 ]
 
 /// The whole battle. JavaScript reads this memory directly, so `web/gravetide/js/war.js`
@@ -110,6 +120,8 @@ pub struct State {
     pub gentle: i32
     /// How far the computer strays when it plays our side.
     pub leash: i32
+    /// Picks the mercenaries.
+    pub seed: i32
     pub food: [i32; 2]
     pub gold: [i32; 2]
     /// Which sides began with a town centre, and so lose without one.
@@ -153,16 +165,16 @@ pub struct State {
     pub b_hp: [i32; 48]
     pub b_done: [i32; 48]
     /// Slot + 1 of whatever stands on each spot, `y * w + x`.
-    pub unit_at: [i32; 224]
-    pub building_at: [i32; 224]
+    pub unit_at: [i32; 576]
+    pub building_at: [i32; 576]
     /// Filled by `reach`: the cost to get to each spot, and the spot before it.
-    pub cost: [i32; 224]
-    pub prev: [i32; 224]
+    pub cost: [i32; 576]
+    pub prev: [i32; 576]
 }
 
 pub fn blank() -> State {
     State {
-        mission: 0, turn: 1, side: 0, result: PLAYING, w: 0, h: 0, goal: 0, arg: 0, gentle: 0, leash: 5,
+        mission: 0, turn: 1, side: 0, result: PLAYING, w: 0, h: 0, goal: 0, arg: 0, gentle: 0, leash: 5, seed: 0,
         food: [0; 2], gold: [0; 2], towns: 0,
         hit: 0, back: 0, killed: 0, fell: 0, level_up: 0,
         f_hit: 0, f_back: 0, f_edge: 0, f_back_edge: 0,
@@ -171,7 +183,7 @@ pub fn blank() -> State {
         u_kind: [0; 48], u_side: [0; 48], u_spot: [0; 48], u_hp: [0; 48], u_max: [0; 48],
         u_level: [0; 48], u_xp: [0; 48], u_hero: [0; 48], u_moved: [0; 48], u_done: [0; 48], u_guard: [0; 48],
         b_kind: [0; 48], b_side: [0; 48], b_spot: [0; 48], b_hp: [0; 48], b_done: [0; 48],
-        unit_at: [0; 224], building_at: [0; 224], cost: [0; 224], prev: [0; 224],
+        unit_at: [0; 576], building_at: [0; 576], cost: [0; 576], prev: [0; 576],
     }
 }
 
@@ -279,16 +291,16 @@ pub fn begin(mission: i32, levels: u32) -> State {
     let m = mission.to_u64()
     s.mission = mission
     s.gentle = (levels >> 24).to_i32()
-    s.w = maps.width(mission)
-    s.h = maps.H.to_i32()
+    s.w = maps.ALL[m].w
+    s.h = maps.ALL[m].h
     s.goal = maps.ALL[m].goal
     s.arg = maps.ALL[m].arg
     s.food = [maps.ALL[m].food, maps.ALL[m].their_food]
     s.gold = [maps.ALL[m].gold, maps.ALL[m].their_gold]
-    for y in 0..maps.H {
-        for x in 0..s.w.to_u64() {
-            let spot = (y * s.w.to_u64() + x).to_i32()
-            let c = maps.ALL[m].pieces[y].byte(x)
+    for y in 0..s.h {
+        for x in 0..s.w {
+            let spot = y * s.w + x
+            let c = maps.piece(mission, x, y)
             let theirs = c >= 'A' && c <= 'Z'
             let (kind, hero) = piece_kind(if theirs { c + 32 } else { c })
             if kind != 0 {
@@ -550,7 +562,7 @@ pub fn room_for(s: State, side: i32) -> i32 {
 }
 
 /// Houses, barracks and the rest grow out from the town centre.
-pub fn of_town(kind: i32) -> bool { kind >= CENTRE && kind <= SMITHY }
+pub fn of_town(kind: i32) -> bool { kind >= CENTRE && kind <= SMITHY || kind == MARKET }
 
 fn beside(s: State, side: i32, spot: i32, town: bool) -> bool {
     for i in 0..BUILDINGS {
@@ -569,7 +581,7 @@ pub fn fits(s: State, kind: i32, side: i32, spot: i32) -> bool {
     if unit_on(s, spot) is .Some(u) { if s.u_side[u] != side { return false } }
     let g = ground(s, spot)
     match kind {
-        HOUSE | BARRACKS | RANGE | STABLE | SMITHY => g == '.' && beside(s, side, spot, true),
+        HOUSE | BARRACKS | RANGE | STABLE | SMITHY | MARKET => g == '.' && beside(s, side, spot, true),
         FARM => (g == '.' || g == 'w') && beside(s, side, spot, false),
         MILL => g == 'w',
         MINE => g == 'g',
@@ -589,7 +601,7 @@ fn pay(mut s: State, food: i32, gold: i32) {
 
 /// Every building is raised by a villager standing on the site, and that is the villager's turn.
 pub fn build(mut s: State, kind: i32, spot: i32) -> bool {
-    if s.result != PLAYING || kind <= CENTRE || kind > CASTLE || !fits(s, kind, s.side, spot) { return false }
+    if s.result != PLAYING || kind <= CENTRE || kind > MARKET || !fits(s, kind, s.side, spot) { return false }
     let food = WORKS[kind.to_u64()].food
     let gold = WORKS[kind.to_u64()].gold
     if !affords(s, food, gold) { return false }
@@ -600,7 +612,7 @@ pub fn build(mut s: State, kind: i32, spot: i32) -> bool {
     s.u_moved[i] = 1
     s.u_done[i] = 1
     // It opens for business next turn.
-    s.b_done[(s.building_at[spot.to_u64()] - 1).to_u64()] = 1
+    s.b_done[(s.building_at[spot.to_u64()] - 1).to_u64()] = RAISED
     pay(mut s, food, gold)
     true
 }
@@ -611,12 +623,45 @@ pub fn trains(works: i32, kind: i32) -> bool {
 }
 
 pub fn train(mut s: State, b: u64, kind: i32) -> bool {
-    if s.result != PLAYING || b >= BUILDINGS || kind < VILLAGER || kind > RAM { return false }
-    if s.b_side[b] != s.side || s.b_done[b] != 0 || !trains(s.b_kind[b], kind) { return false }
+    if b >= BUILDINGS || kind < VILLAGER || kind > RAM || !trains(s.b_kind[b], kind) { return false }
+    enlist(mut s, b, kind, KINDS[kind.to_u64()].food, KINDS[kind.to_u64()].gold)
+}
+
+/// The mercenary waiting at a building this turn, or 0. Common soldiers come by more often.
+pub fn offer(s: State, b: u64) -> i32 {
+    if b >= BUILDINGS || s.b_kind[b] != MARKET || s.b_done[b] != 0 { return 0 }
+    let mix = (s.seed.to_i64() & 0xffffff) * 7919 + s.turn.to_i64() * 104729 + b.to_i64() * 1299709
+    // Kept to 31 bits before each product, so that it fits.
+    mix = ((mix ^ (mix >> 13)) & 0x7fffffff) * 1540483477 & 0x7fffffff
+    mix = (mix ^ (mix >> 11)) * 1103515245 & 0x7fffffff
+    [SPEARMAN, SPEARMAN, SWORDSMAN, SWORDSMAN, ARCHER, ARCHER, HORSEMAN, HORSEMAN, HORSEMAN, KNIGHT, KNIGHT, RAM][((mix >> 8) % 12).to_u64()]
+}
+
+/// Half as much again as training, to the nearest 5 above.
+pub fn hire_price(cost: i32) -> i32 { (cost * 3 / 2 + 4) / 5 * 5 }
+
+pub fn hire(mut s: State, b: u64) -> bool {
+    let kind = offer(s, b)
+    if kind == 0 { return false }
+    enlist(mut s, b, kind, hire_price(KINDS[kind.to_u64()].food), hire_price(KINDS[kind.to_u64()].gold))
+}
+
+/// Sell food for gold, or gold for food, as often as you like while a market is open.
+pub fn trade(mut s: State, food_for_gold: bool) -> bool {
+    if s.result != PLAYING { return false }
+    let open = false
+    for b in 0..BUILDINGS { if s.b_kind[b] == MARKET && s.b_side[b] == s.side && s.b_done[b] != RAISED { open = true } }
+    let me = s.side.to_u64()
+    if !open || (if food_for_gold { s.food[me] } else { s.gold[me] }) < SELL { return false }
+    if food_for_gold { s.food[me] -= SELL; s.gold[me] += BUY } else { s.gold[me] -= SELL; s.food[me] += BUY }
+    true
+}
+
+/// Put a new unit at a building, to act from next turn.
+fn enlist(mut s: State, b: u64, kind: i32, food: i32, gold: i32) -> bool {
+    if s.result != PLAYING || s.b_side[b] != s.side || s.b_done[b] != 0 { return false }
     let spot = s.b_spot[b]
     if s.unit_at[spot.to_u64()] != 0 || headcount(s, s.side) >= room_for(s, s.side) { return false }
-    let food = KINDS[kind.to_u64()].food
-    let gold = KINDS[kind.to_u64()].gold
     if !affords(s, food, gold) { return false }
     let .Some(i) = muster(mut s, kind, s.side, 0, spot) else { return false }
     s.u_moved[i] = 1

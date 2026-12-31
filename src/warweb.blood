@@ -2,15 +2,18 @@
 /// is a save and copying it back is an undo.
 namespace warweb
 
+/// `seed` decides which mercenaries turn up.
 @export("war_begin")
-pub fn war_begin(mut s: war.State, mission: i32, levels: u32) {
+pub fn war_begin(mut s: war.State, mission: i32, levels: u32, seed: i32) {
     s = war.begin(std.num.clamp(mission, 0, maps.COUNT - 1), levels)
+    s.seed = seed
 }
 
 @export("war_reach")
 pub fn war_reach(mut s: war.State, unit: u32) { war.reach(mut s, unit.to_u64() % war.UNITS) }
 
-/// 1 march, 2 attack, 3 rest, 4 build (`who` is the kind), 5 train (`who` is the building).
+/// 1 march, 2 attack, 3 rest, 4 build (`who` is the kind), 5 train and 6 hire (`who` is
+/// the building), 7 trade (`who` is 1 to sell food, 0 to sell gold).
 @export("war_order")
 pub fn war_order(mut s: war.State, what: u32, who: u32, arg: i32) -> u32 {
     let i = who.to_u64()
@@ -20,6 +23,8 @@ pub fn war_order(mut s: war.State, what: u32, who: u32, arg: i32) -> u32 {
         3 => war.rest(mut s, i),
         4 => war.build(mut s, who.to_i32(), arg),
         5 => war.train(mut s, i, arg),
+        6 => war.hire(mut s, i),
+        7 => war.trade(mut s, who == 1),
         _ => false,
     }
     if done { 1 } else { 0 }
@@ -48,7 +53,8 @@ pub fn war_ground(s: war.State, spot: i32) -> u32 { war.ground(s, spot).to_u32()
 @export("war_levels")
 pub fn war_levels(s: war.State, before: u32) -> u32 { war.hero_levels(s, before) }
 
-/// 0 headcount, 1 room, by side; 2 attack, 3 defence, by unit; 4 cover, by spot.
+/// 0 headcount, 1 room, by side; 2 attack, 3 defence, by unit; 4 cover, by spot; 5 the mercenary
+/// on offer, by building; 6 what a trade takes, 7 what it gives; 8 what hiring makes of a price.
 @export("war_ask")
 pub fn war_ask(s: war.State, what: u32, of: i32) -> i32 {
     match what {
@@ -56,7 +62,11 @@ pub fn war_ask(s: war.State, what: u32, of: i32) -> i32 {
         1 => war.room_for(s, of),
         2 => war.attack_of(s, of.to_u64()),
         3 => war.defence_of(s, of.to_u64()),
-        _ => war.cover(s, of),
+        4 => war.cover(s, of),
+        5 => war.offer(s, of.to_u64()),
+        6 => war.SELL,
+        7 => war.BUY,
+        _ => war.hire_price(of),
     }
 }
 
@@ -77,7 +87,7 @@ pub fn war_unit(kind: u32, field: u32) -> i32 {
 
 @export("war_works")
 pub fn war_works(kind: u32, field: u32) -> i32 {
-    let k = war.WORKS[kind.to_u64() % 11]
+    let k = war.WORKS[kind.to_u64() % 12]
     match field {
         0 => k.hp,
         1 => k.food,
@@ -96,7 +106,7 @@ pub fn war_edge(kind: i32, against: i32) -> i32 { war.edge(kind, against) }
 @export("war_root")
 pub fn root(_flag: u32) -> u32 {
     let s = war.blank()
-    war_begin(mut s, 0, 0)
+    war_begin(mut s, 0, 0, 0)
     war_reach(mut s, 0)
     war_end_turn(mut s)
     let n = war_order(mut s, 0, 0, 0) + war_forecast(mut s, 0, 0, 0) + war_fits(s, 0, 0) + war_trains(0, 0) + war_ai(mut s)

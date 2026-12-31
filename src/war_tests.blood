@@ -1,7 +1,7 @@
 namespace war.tests
 
 /// For each mission, how boldly the computer has to play our side to win it.
-const WINS: [(i32, i32); 6] = [(8, 8), (8, 13), (8, 11), (8, 15), (8, 20), (8, 15)]
+const WINS: [(i32, i32); 6] = [(8, 8), (8, 12), (8, 11), (8, 22), (7, 20), (7, 21)]
 
 test "every mission can be won" {
     for m in 0..6 {
@@ -23,16 +23,19 @@ test "no mission wins itself" {
 }
 
 test "maps are well formed" {
-    for m in 0..6 {
-        let w = maps.ALL[m].ground[0].len()
+    for m in 0..maps.COUNT {
+        let map = m.to_u64()
+        let (w, h) = (maps.ALL[map].w, maps.ALL[map].h)
         let commanders: u64 = 0
-        assert w <= 16
-        for y in 0..maps.H {
-            assert (m, y, maps.ALL[m].ground[y].len()) == (m, y, w)
-            assert (m, y, maps.ALL[m].pieces[y].len()) == (m, y, w)
+        assert (m, w * h <= war.SPOTS.to_i32()) == (m, true)
+        for drawn in [maps.ALL[map].ground, maps.ALL[map].pieces] {
+            assert (m, drawn.len()) == (m, (h * (w + 1) - 1).to_u64())
+            for y in 1..h { assert (m, y, drawn.byte((y * (w + 1) - 1).to_u64())) == (m, y, '\n') }
+        }
+        for y in 0..h {
             for x in 0..w {
-                let g = maps.ALL[m].ground[y].byte(x)
-                let p = maps.ALL[m].pieces[y].byte(x)
+                let g = maps.ground(m, x, y)
+                let p = maps.piece(m, x, y)
                 assert ".=fh^~bwg".contains(std.text.from_utf8([g])?)
                 if p == 'y' { commanders += 1 }
                 // Nothing starts in the sea, mills stand in wheat and mines on gold.
@@ -153,6 +156,59 @@ test "you cannot train past your room" {
     war.end_turn(mut s)
     assert !war.train(mut s, b, war.VILLAGER)
     assert !war.train(mut s, b, war.KNIGHT)
+}
+
+test "a market trades at a loss and hires at a premium" {
+    let s = war.begin(1, 0)
+    s.food = [900, 900]
+    s.gold = [900, 900]
+    assert !war.trade(mut s, true)
+    let assert .Some(v) = war.unit_on(s, at(6, 10))
+    assert war.march(mut s, v, at(5, 10))
+    assert war.build(mut s, war.MARKET, at(5, 10))
+    let assert .Some(b) = war.building_on(s, at(5, 10))
+    // It opens next turn, and the villager has to step out of the doorway.
+    assert !war.trade(mut s, true) && war.offer(s, b) == 0
+    war.end_turn(mut s)
+    assert !war.trade(mut s, true)
+    war.end_turn(mut s)
+    assert !war.hire(mut s, b)
+    assert war.march(mut s, v, at(6, 10))
+    s.food[0] = 200
+    s.gold[0] = 200
+    assert war.trade(mut s, true) && (s.food[0], s.gold[0]) == (170, 220)
+    assert war.trade(mut s, false) && (s.food[0], s.gold[0]) == (190, 190)
+    let kind = war.offer(s, b)
+    let cost = war.KINDS[kind.to_u64()]
+    assert war.hire(mut s, b)
+    assert (s.food[0], s.gold[0]) == (190 - war.hire_price(cost.food), 190 - war.hire_price(cost.gold))
+    let assert .Some(i) = war.unit_on(s, at(5, 10))
+    assert (s.u_kind[i], s.u_done[i]) == (kind, 1)
+    // One a turn, but the trading goes on.
+    assert war.offer(s, b) == 0 && !war.hire(mut s, b)
+    s.food[0] = 29
+    assert !war.trade(mut s, true)
+    s.food[0] = 30
+    assert war.trade(mut s, true)
+    assert (war.hire_price(40), war.hire_price(25), war.hire_price(0)) == (60, 40, 0)
+}
+
+test "every kind of mercenary turns up" {
+    let seen = [0i32; 8]
+    let s = war.begin(1, 0)
+    s.b_kind[5] = war.MARKET
+    for seed: i32 in 0..60 {
+        s.seed = seed * 7741
+        for turn: i32 in 1..21 { s.turn = turn; seen[war.offer(s, 5).to_u64()] += 1 }
+    }
+    for seed: i32 in [0xffffffi32, 0x7fffffff, -1, -0x7fffffff] {
+        s.seed = seed
+        for turn: i32 in [1i32, 60, 9999] { s.turn = turn; assert war.offer(s, 5) >= war.SPEARMAN }
+    }
+    // 1200 offers: about 100 for each twelfth.
+    assert seen[0] == 0 && seen[war.VILLAGER.to_u64()] == 0
+    for k in war.SPEARMAN..war.KNIGHT + 1 { assert (k, seen[k.to_u64()] > 130) == (k, true) }
+    assert seen[war.HORSEMAN.to_u64()] < 380 && seen[war.RAM.to_u64()] > 50
 }
 
 test "a new recruit waits a turn" {

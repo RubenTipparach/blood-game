@@ -150,6 +150,7 @@ export const LEARN = {
     8: ['Farm', '10 food a turn'],
     9: ['Mine', '25 gold a turn'],
     10: ['Castle', 'Trains every fighter, knights and rams included. Shoots two tiles'],
+    11: ['Market', 'Swaps food and gold at a loss. Each turn a different mercenary offers to join, for half as much again as training one'],
   },
   blight: {
     1: ['Fane', 'An idol of the Sleeper. Thralls come out of it, and their town grows around it'],

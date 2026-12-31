@@ -26,9 +26,13 @@ arrows or WASD look, N next unit, E end turn, Esc back.
 | Ram | buildings | everyone |
 
 Only villagers build. The town centre trains them; select one, press Build and choose a site, and it walks to
-the site and raises it. Houses, barracks, ranges, stables and smithies attach to the town, farms to
+the site and raises it. Houses, barracks, ranges, stables, smithies and markets attach to the town, farms to
 mills. Mills go on wheat, mines on gold, and castles anywhere away from the town. The horde follows
 the same rules under other names. New buildings and new units are ready on the next turn.
+
+A market, built in the town, swaps 30 food for 20 gold or the other way round, as often as you like.
+Each turn one random mercenary waits there and can be hired for half as much again as training one.
+The horde never builds one.
 
 Cancel, or a tap on the unit or on empty ground, lets go of a unit and puts it back where it started.
 
@@ -72,6 +76,8 @@ check scripts fail if they disagree.
 ### Changing a mission or a room
 
 Edit a mission in `src/maps.blood` and run the tests: the computer plays both sides and has to win.
+A map can be any size up to 576 tiles in all; set its `w` and `h` to match the drawing. They grow over
+the campaign, from 10 by 14 to 26 by 22.
 `blood run --release skirmish.main` does the same on its own.
 
 Edit a room in `src/levels.blood`, then ask the solver (rooms count from 0):

@@ -79,6 +79,7 @@ export function makeSound() {
     fall: () => tone(300, 60, 0.4, 0.2, 'sawtooth'),
     build: () => [0, 0.13, 0.26].forEach((d) => { hiss(1500, 700, 0.06, 0.6, later(d)); tone(420, 300, 0.06, 0.15, 'triangle', later(d)); }),
     train: () => [57, 64, 69].forEach((n, i) => tone(NOTE(n), NOTE(n), 0.16, 0.14, 'square', later(i * 0.08))),
+    coin: () => [76, 83].forEach((n, i) => tone(NOTE(n), NOTE(n), 0.18, 0.09, 'square', later(i * 0.07))),
     level: () => [60, 64, 67, 72, 76].forEach((n, i) => tone(NOTE(n), NOTE(n), 0.2, 0.12, 'square', later(i * 0.07))),
     ours: () => [62, 69].forEach((n, i) => tone(NOTE(n), NOTE(n), 0.25, 0.14, 'square', later(i * 0.1))),
     theirs: () => [50, 49].forEach((n, i) => tone(NOTE(n), NOTE(n), 0.3, 0.2, 'sawtooth', later(i * 0.14))),
