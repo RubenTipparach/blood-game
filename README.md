@@ -37,6 +37,7 @@ python3 -m http.server -d dist  # play at http://localhost:8000
 | `src/solve.blood` | a solver that plays the real rules |
 | `src/web.blood` | the functions the page calls |
 | `web/` | the page |
+| `art/` | the scripts that paint `web/art/sprites.png` and its index |
 
 `sim.State` is read directly from WebAssembly memory. If you change its fields, change `FIELDS` in
 `web/js/game.js` to match; `check-site.mjs` fails if they disagree.
@@ -52,6 +53,19 @@ blood run --release solve.main -- 4 no-glyph   # look for one that skips the gly
 
 Paste the new moves into `SOLUTIONS` in `src/sim_tests.blood`. The search merges nearly identical
 positions, so a solution is exact, while `IMPOSSIBLE` is strong evidence and not a proof.
+
+### Changing the art
+
+Every sprite, tile and animation frame is painted by the Python scripts in `art/` (numpy and
+Pillow). The sheet is committed, so building the game does not need Python.
+
+```sh
+python3 art/make.py                                    # repaint web/art/
+python3 art/preview.py preview.png 4 run_s eye_r       # look at named sprites, enlarged
+```
+
+`actors.py` holds the salvager, the crew and the watchers, `world.py` the tiles, and `things.py`
+everything else. Names end in `_s` for the Station and `_r` for the Rite.
 
 ## Deploy
 

@@ -1,5 +1,5 @@
 import { loadGame, KEY, EV } from './game.js';
-import { makeView } from './draw.js';
+import { loadArt, makeView } from './draw.js';
 import { makeSound } from './sound.js';
 import { readInput } from './input.js';
 
@@ -9,11 +9,10 @@ const STEP = 1000 / 60;
 const HISTORY = 60 * 120;
 const SAVE = 'evensong.reached';
 
-const view = makeView($('view'));
 const sound = makeSound();
 const input = readInput($('pad'), onKey);
 
-let game, room = 0, mode = 'menu', time = 0, history = [], since = 0, noticeFor = 0, shown = '';
+let game, view, room = 0, mode = 'menu', time = 0, history = [], since = 0, noticeFor = 0, shown = '';
 
 // Private windows can refuse storage; the game only loses its bookmark.
 const reached = () => { try { return Number(localStorage.getItem(SAVE)) || 0; } catch { return 0; } };
@@ -107,7 +106,7 @@ function react(ev) {
     if (ev & EV.die) view.shake(9);
   }
   if (ev & EV.die) {
-    view.burst(x, y, ['#d9d2bd', '#c8513b', '#ffbe5c'], 50, 2.4, 0.4);
+    view.burst(x, y, ['#d9d2bd', '#c8513b', '#ffbe5c'], 24, 2.4, 0.4);
     const pad = matchMedia('(pointer: coarse)').matches;
     notice(pad ? 'Hold Rewind to go back.' : 'Hold Z to rewind, or press R to restart.', Infinity);
   }
@@ -116,7 +115,7 @@ function react(ev) {
 function step() {
   time++;
   if (noticeFor > 0 && --noticeFor === 0) $('notice').textContent = '';
-  view.tick();
+  view.tick(game.state);
   if (mode !== 'play') return;
   const s = game.state;
 
@@ -167,7 +166,9 @@ $('to-menu').onclick = () => setMode('menu');
 $('again').onclick = () => { enter(0); setMode('menu'); };
 
 try {
-  game = await loadGame('game.wasm');
+  const [g, art] = await Promise.all([loadGame('game.wasm'), loadArt('art/sprites')]);
+  game = g;
+  view = makeView($('view'), art);
   enter(0);
   $('start').disabled = false;
   setMode('menu');
